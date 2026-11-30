@@ -1,10 +1,22 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { refreshAccessToken } from '../api/auth.ts';
 import { getAccessToken, subscribeToken } from '../api/token.ts';
-import { roleFromToken, type Role } from './roles.ts';
+import {
+  idFromToken,
+  mustResetPasswordFromToken,
+  nameFromToken,
+  roleFromToken,
+  type Role,
+} from './roles.ts';
 
 export interface Session {
   role: Role | null;
+  // the signed-in user's id
+  userId: string | null;
+  // full name, for the user menu
+  name: string | null;
+  // AGL-08.4: the user must set a new password before using DevTrack
+  mustResetPassword: boolean;
   // true while we are still trying to restore the session after a page reload
   loading: boolean;
 }
@@ -30,5 +42,11 @@ export function useSession(): Session {
     };
   }, [token]);
 
-  return { role: roleFromToken(token), loading: !token && restoring };
+  return {
+    role: roleFromToken(token),
+    userId: idFromToken(token),
+    name: nameFromToken(token),
+    mustResetPassword: mustResetPasswordFromToken(token),
+    loading: !token && restoring,
+  };
 }
