@@ -1,5 +1,5 @@
 // Seed users (db/prisma/seed.ts). They all share one password.
-export const PASSWORD = 'Passw0rd1';
+export const PASSWORD = 'WrongPass9';
 
 export interface SeedUser {
   label: string;
