@@ -7,4 +7,6 @@ async function bootstrap() {
   configureApp(app);
   await app.listen(process.env.PORT ?? 3000);
 }
-await bootstrap();
+// Not awaited: Vercel runs this file as its NestJS entry point, and a
+// top-level await keeps it from seeing the app start (init timeout, AGL-09).
+void bootstrap();
