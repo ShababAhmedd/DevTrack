@@ -1,0 +1,23 @@
+# Nightly backup of the production database (deployment guide Part 5).
+# Runs at 20:00 UTC (02:00 in Dhaka) and keeps each dump for 7 days.
+# NEON_BACKUP_URL is the production direct connection string (repository secret).
+name: DB backup
+
+on:
+  schedule:
+    - cron: "0 20 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    container: postgres:17
+    steps:
+      - run: pg_dump "$DB" -Fc -f backup.dump
+        env:
+          DB: ${{ secrets.NEON_BACKUP_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-backup
+          path: backup.dump
+          retention-days: 7
