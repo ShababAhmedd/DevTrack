@@ -1,6 +1,13 @@
 # Nightly backup of the production database (deployment guide Part 5).
 # Runs at 20:00 UTC (02:00 in Dhaka) and keeps each dump for 7 days.
-# NEON_BACKUP_URL is the production direct connection string (repository secret).
+# The repo is public, so anyone signed in to GitHub can download the artifact.
+# That is why only the encrypted dump is uploaded.
+# Repository secrets:
+#   NEON_BACKUP_URL    = production direct connection string
+#   BACKUP_PASSPHRASE  = passphrase that opens the backup
+# Restore: download and unzip prod-backup, then
+#   gpg --output backup.dump --decrypt backup.dump.gpg   (asks for the passphrase)
+#   pg_restore --clean --if-exists --no-owner -d "<direct connection string>" backup.dump
 name: DB backup
 
 on:
@@ -13,11 +20,23 @@ jobs:
     runs-on: ubuntu-latest
     container: postgres:17
     steps:
-      - run: pg_dump "$DB" -Fc -f backup.dump
+      - name: Check that the passphrase is set
+        run: test -n "$BACKUP_PASSPHRASE" || { echo "BACKUP_PASSPHRASE is missing"; exit 1; }
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      - name: Dump the database
+        run: pg_dump "$DB" -Fc -f backup.dump
         env:
           DB: ${{ secrets.NEON_BACKUP_URL }}
+      - name: Encrypt the dump
+        run: |
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output backup.dump.gpg backup.dump
+          rm backup.dump
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
       - uses: actions/upload-artifact@v4
         with:
           name: prod-backup
-          path: backup.dump
+          path: backup.dump.gpg
+          if-no-files-found: error
           retention-days: 7
