@@ -20,33 +20,35 @@ const PAGES: Record<string, () => React.JSX.Element> = {
 
 function App() {
   return (
-    <>
+    <div className="app">
       <NavBar />
-      <PasswordChangeGate>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path={SET_PASSWORD_PATH} element={<SetPasswordPage />} />
-          <Route path="/no-access" element={<NoAccessPage />} />
-          {/* One route per menu item, guarded by the same roles as the menu */}
-          {MENU.map((item) => {
-            const Page = PAGES[item.path];
-            return (
-              <Route
-                key={item.path}
-                path={item.path}
-                element={
-                  <RequireRole roles={item.roles}>
-                    {Page ? <Page /> : <ComingSoonPage title={item.label} />}
-                  </RequireRole>
-                }
-              />
-            );
-          })}
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </PasswordChangeGate>
-    </>
+      <div className="app-content">
+        <PasswordChangeGate>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path={SET_PASSWORD_PATH} element={<SetPasswordPage />} />
+            <Route path="/no-access" element={<NoAccessPage />} />
+            {/* One route per menu item, guarded by the same roles as the menu */}
+            {MENU.map((item) => {
+              const Page = PAGES[item.path];
+              return (
+                <Route
+                  key={item.path}
+                  path={item.path}
+                  element={
+                    <RequireRole roles={item.roles}>
+                      {Page ? <Page /> : <ComingSoonPage title={item.label} />}
+                    </RequireRole>
+                  }
+                />
+              );
+            })}
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </PasswordChangeGate>
+      </div>
+    </div>
   );
 }
 

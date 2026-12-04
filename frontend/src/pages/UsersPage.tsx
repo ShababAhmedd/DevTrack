@@ -1,3 +1,13 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Pencil,
+  Plus,
+  Search,
+  UserCheck,
+  UserX,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   AdminUsersError,
@@ -9,6 +19,7 @@ import { ROLE_LABELS } from '../auth/roles.ts';
 import { useSession } from '../auth/useSession.ts';
 import ActiveStatusDialog from '../components/ActiveStatusDialog.tsx';
 import UserFormDialog from '../components/UserFormDialog.tsx';
+import { initials } from '../users/initials.ts';
 import { pagerLabel } from '../users/rules.ts';
 
 // SRS §5.3: lists take page and size, default 25.
@@ -96,7 +107,12 @@ function UsersPage() {
   return (
     <main className="page users-page">
       <div className="page-header">
-        <h1>Users</h1>
+        <div>
+          <h1>Users</h1>
+          <p className="page-subtitle">
+            Create users, set their roles and choose who can sign in.
+          </p>
+        </div>
         <button
           type="button"
           className="button button-primary"
@@ -105,28 +121,17 @@ function UsersPage() {
             setDialog({ kind: 'create' });
           }}
         >
+          <Plus size={16} aria-hidden="true" />
           New user
         </button>
       </div>
 
       {notice && (
         <p className="notice" role="status">
+          <CircleCheck size={16} aria-hidden="true" />
           {notice}
         </p>
       )}
-
-      <label htmlFor="user-search" className="visually-hidden">
-        Search users
-      </label>
-      <input
-        id="user-search"
-        type="search"
-        className="search"
-        placeholder="Search by name or email"
-        value={search}
-        maxLength={254}
-        onChange={(e) => setSearch(e.target.value)}
-      />
 
       {error && (
         <p className="form-error" role="alert">
@@ -134,100 +139,141 @@ function UsersPage() {
         </p>
       )}
 
-      <table className="table" aria-busy={loading}>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Email</th>
-            <th scope="col">Role</th>
-            <th scope="col">Status</th>
-            <th scope="col">
-              <span className="visually-hidden">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {data?.items.map((user) => {
-            const isSelf = user.id === userId;
-            return (
-              <tr key={user.id}>
-                <td>
-                  {user.fullName}
-                  {isSelf && <span className="muted"> (you)</span>}
-                </td>
-                <td>{user.email}</td>
-                <td>{ROLE_LABELS[user.role]}</td>
-                <td>
-                  <span
-                    className={
-                      user.isActive
-                        ? 'badge badge-active'
-                        : 'badge badge-inactive'
-                    }
-                  >
-                    {user.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                  {user.mustResetPassword && (
-                    <span className="badge badge-note">Temporary password</span>
-                  )}
-                </td>
-                <td className="actions">
-                  <button
-                    type="button"
-                    className="button button-small"
-                    aria-label={`Edit ${user.fullName}`}
-                    onClick={() => {
-                      setNotice('');
-                      setDialog({ kind: 'edit', user });
-                    }}
-                  >
-                    Edit
-                  </button>
-                  {!isSelf && (
-                    <button
-                      type="button"
-                      className="button button-small"
-                      aria-label={`${user.isActive ? 'Deactivate' : 'Reactivate'} ${user.fullName}`}
-                      onClick={() => {
-                        setNotice('');
-                        setDialog({ kind: 'status', user });
-                      }}
-                    >
-                      {user.isActive ? 'Deactivate' : 'Reactivate'}
-                    </button>
-                  )}
-                </td>
+      <section className="card">
+        <div className="toolbar">
+          <label htmlFor="user-search" className="visually-hidden">
+            Search users
+          </label>
+          <div className="search-field">
+            <Search size={16} aria-hidden="true" />
+            <input
+              id="user-search"
+              type="search"
+              className="search"
+              placeholder="Search by name or email"
+              value={search}
+              maxLength={254}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="table-wrap">
+          <table className="table" aria-busy={loading}>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {data?.items.map((user) => {
+                const isSelf = user.id === userId;
+                return (
+                  <tr key={user.id}>
+                    <td>
+                      <span className="person">
+                        <span className="avatar" aria-hidden="true">
+                          {initials(user.fullName)}
+                        </span>
+                        <span>
+                          {user.fullName}
+                          {isSelf && <span className="muted"> (you)</span>}
+                        </span>
+                      </span>
+                    </td>
+                    <td>{user.email}</td>
+                    <td>{ROLE_LABELS[user.role]}</td>
+                    <td>
+                      <span
+                        className={
+                          user.isActive
+                            ? 'badge badge-active'
+                            : 'badge badge-inactive'
+                        }
+                      >
+                        {user.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                      {user.mustResetPassword && (
+                        <span className="badge badge-note">
+                          Temporary password
+                        </span>
+                      )}
+                    </td>
+                    <td className="actions">
+                      <button
+                        type="button"
+                        className="button button-small"
+                        aria-label={`Edit ${user.fullName}`}
+                        onClick={() => {
+                          setNotice('');
+                          setDialog({ kind: 'edit', user });
+                        }}
+                      >
+                        <Pencil size={14} aria-hidden="true" />
+                        Edit
+                      </button>
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          className="button button-small"
+                          aria-label={`${user.isActive ? 'Deactivate' : 'Reactivate'} ${user.fullName}`}
+                          onClick={() => {
+                            setNotice('');
+                            setDialog({ kind: 'status', user });
+                          }}
+                        >
+                          {user.isActive ? (
+                            <UserX size={14} aria-hidden="true" />
+                          ) : (
+                            <UserCheck size={14} aria-hidden="true" />
+                          )}
+                          {user.isActive ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
 
-      {!loading && data && data.items.length === 0 && (
-        <p className="muted">
-          {query ? `No users match "${query}".` : 'No users yet.'}
-        </p>
-      )}
+        {!loading && data && data.items.length === 0 && (
+          <p className="muted empty-row">
+            {query ? `No users match "${query}".` : 'No users yet.'}
+          </p>
+        )}
 
-      <div className="pager">
-        <span>{pagerLabel(data?.total ?? null, loading, page, PAGE_SIZE)}</span>
-        <button
-          type="button"
-          className="button button-small"
-          disabled={page <= 1 || loading}
-          onClick={() => setPage((p) => p - 1)}
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          className="button button-small"
-          disabled={page >= pages || loading}
-          onClick={() => setPage((p) => p + 1)}
-        >
-          Next
-        </button>
-      </div>
+        <div className="pager">
+          <span>
+            {pagerLabel(data?.total ?? null, loading, page, PAGE_SIZE)}
+          </span>
+          <button
+            type="button"
+            className="button button-small"
+            disabled={page <= 1 || loading}
+            onClick={() => setPage((p) => p - 1)}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+            Previous
+          </button>
+          <button
+            type="button"
+            className="button button-small"
+            disabled={page >= pages || loading}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
 
       {dialog?.kind === 'create' && (
         <UserFormDialog
