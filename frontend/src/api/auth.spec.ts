@@ -39,6 +39,28 @@ describe('login errors', () => {
     expect(error.message).toBe('Invalid email or password.');
   });
 
+  // Demo feedback: right password on a deactivated account.
+  it('403 ACCOUNT_INACTIVE shows the gentle message, not "Invalid email or password"', async () => {
+    fetchMock.mockResolvedValueOnce(reply(403, { code: 'ACCOUNT_INACTIVE' }));
+
+    const error = await loginError();
+
+    expect(error.kind).toBe('inactive');
+    expect(error.message).toBe(
+      "We couldn't sign you in to this account. Please contact your administrator.",
+    );
+    expect(error.message).not.toMatch(/deactivat/i);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('403 with another code shows the general server message', async () => {
+    fetchMock.mockResolvedValueOnce(reply(403, { code: 'SOMETHING_ELSE' }));
+
+    const error = await loginError();
+
+    expect(error.kind).toBe('server');
+  });
+
   // BUG-AGL-05.1-04: a general message, never the exact time the limit ends.
   it('429 RATE_LIMITED asks the user to try again later, without a time', async () => {
     fetchMock.mockResolvedValueOnce(
