@@ -1,0 +1,301 @@
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { loginAs, SEED_PASSWORD, SEED_USERS } from './utils/auth.js';
+import { testDb } from './utils/db.js';
+import { createTestApp } from './utils/test-app.js';
+
+// AGL-34.3: who may call which endpoint, and on whose data (SRS §1.3, §5.3,
+// NFR-SEC-03). Tokens, sessions and login are tested in the auth-*.e2e-spec.ts files.
+
+// This file makes its own users, so the seed users never change.
+const PREFIX = 'role-matrix-';
+const USERS = {
+  admin: 'ADMIN',
+  manager: 'PROJECT_MANAGER',
+  member: 'TEAM_MEMBER',
+  passwordOwner: 'TEAM_MEMBER',
+  otherAdmin: 'ADMIN',
+  otherMember: 'TEAM_MEMBER',
+} as const;
+type UserName = keyof typeof USERS;
+
+const ROLES = ['admin', 'manager', 'member'] as const;
+type Caller = (typeof ROLES)[number] | 'nobody';
+
+const emailOf = (name: string) => `${PREFIX}${name}@devtrack.test`;
+
+interface Rule {
+  tc: string;
+  allowed: readonly Caller[];
+  path?: () => string; // only when the path has an id
+  body?: () => object;
+  // Without it, an allowed caller must get a 2xx answer.
+  allowedError?: { status: number; code: string };
+}
+
+// Written from SRS §1.3 and §5.3, not from the code. One row per endpoint.
+const RULES: Record<string, Rule> = {
+  'GET /admin/users': { tc: '01', allowed: ['admin'] },
+  'POST /admin/users': {
+    tc: '02',
+    allowed: ['admin'],
+    body: () => newUser('created'),
+  },
+  'PATCH /admin/users/:id': {
+    tc: '03',
+    allowed: ['admin'],
+    path: () => `/admin/users/${ids.otherMember}`,
+    body: () => ({ fullName: 'Edited by the matrix' }),
+  },
+  // FR-AUTH-03. The wrong current password keeps every password as it is:
+  // this error shows that the caller got past the role check.
+  'POST /me/password': {
+    tc: '04',
+    allowed: ROLES,
+    body: () => ({ currentPassword: 'Wrong1234', newPassword: 'NewPassw0rd' }),
+    allowedError: { status: 400, code: 'CURRENT_PASSWORD_WRONG' },
+  },
+  // Not in the SRS. Same rule as its GET /me (role "Any"): who is signed in.
+  'GET /auth/me': { tc: '05', allowed: ROLES },
+};
+
+// Endpoints without a row above, and where they are tested.
+const TESTED_ELSEWHERE = [
+  'GET /', // app
+  'POST /auth/login', // auth-login, auth-lockout, auth-rate-limit
+  'POST /auth/refresh', // auth-session
+  'POST /auth/logout', // auth-session
+  'GET /access-check/any', // auth-roles
+  'GET /access-check/manager', // auth-roles
+  'GET /access-check/admin', // auth-roles
+];
+
+const ids = {} as Record<UserName, string>;
+
+const newUser = (name: string) => ({
+  fullName: 'Role Matrix',
+  email: emailOf(name),
+  role: 'TEAM_MEMBER',
+  temporaryPassword: 'Temp1234',
+});
+
+describe('Role and ownership matrix (e2e)', () => {
+  let app: INestApplication<App>;
+  const tokens: Partial<Record<Caller | 'passwordOwner', string>> = {};
+
+  function send(
+    caller: Caller | 'passwordOwner',
+    method: string,
+    path: string,
+    body?: object,
+  ) {
+    const verb = method.toLowerCase() as 'get' | 'post' | 'patch';
+    const req = request(app.getHttpServer())[verb](path);
+    const token = tokens[caller];
+    if (token) {
+      req.set('Authorization', `Bearer ${token}`);
+    }
+    return req.send(body);
+  }
+
+  // What a caller who is not allowed must get (SRS §5.3 error table).
+  function refusal(caller: Caller) {
+    return caller === 'nobody'
+      ? { status: 401, code: 'UNAUTHENTICATED' }
+      : { status: 403, code: 'FORBIDDEN_ROLE' };
+  }
+
+  const answer = (res: request.Response) => ({
+    status: res.status,
+    code: (res.body as { code?: string }).code,
+  });
+
+  // Everything another person must not be able to change.
+  async function account(name: UserName) {
+    const rows = await testDb(app).query<{
+      full_name: string;
+      role: string;
+      is_active: boolean;
+      password_hash: string;
+    }>(
+      'SELECT full_name, role, is_active, password_hash FROM users WHERE id = $1',
+      [ids[name]],
+    );
+    return rows[0];
+  }
+
+  async function removeTestUsers() {
+    const mine = `(SELECT id FROM users WHERE email LIKE '${PREFIX}%')`;
+    await testDb(app).query(
+      `DELETE FROM refresh_tokens WHERE user_id IN ${mine}`,
+    );
+    await testDb(app).query(`DELETE FROM sessions WHERE user_id IN ${mine}`);
+    await testDb(app).query(`DELETE FROM users WHERE email LIKE '${PREFIX}%'`);
+  }
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    await removeTestUsers(); // left over if an earlier run was stopped
+    for (const name of Object.keys(USERS) as UserName[]) {
+      // Same password as the seed users, and no password change at first login.
+      const rows = await testDb(app).query<{ id: string }>(
+        `INSERT INTO users (full_name, email, role, password_hash, must_reset_pw)
+         SELECT $1, $2, $3::system_role, password_hash, FALSE
+           FROM users WHERE email = $4
+         RETURNING id`,
+        [`Matrix ${name}`, emailOf(name), USERS[name], SEED_USERS.admin],
+      );
+      ids[name] = rows[0].id;
+    }
+    // 4 of the 10 logins allowed per minute.
+    for (const name of [...ROLES, 'passwordOwner'] as const) {
+      tokens[name] = (await loginAs(app, emailOf(name))).accessToken;
+    }
+  });
+
+  afterAll(async () => {
+    if (app) {
+      await removeTestUsers();
+      await app.close();
+    }
+  });
+
+  const CALLS = Object.entries(RULES).flatMap(([route, rule]) =>
+    [...ROLES, 'nobody' as const].map((caller) => {
+      const result = rule.allowed.includes(caller) ? 'let in' : 'refused';
+      return [rule.tc, route, caller, result, rule] as const;
+    }),
+  );
+
+  it.each(CALLS)(
+    'TC-AGL-34.3-%s: %s as %s is %s',
+    async (_tc, route, caller, _result, rule) => {
+      const [method, path] = route.split(' ');
+      const res = await send(
+        caller,
+        method,
+        rule.path?.() ?? path,
+        rule.body?.(),
+      );
+
+      if (!rule.allowed.includes(caller)) {
+        expect(answer(res)).toEqual(refusal(caller));
+      } else if (rule.allowedError) {
+        expect(answer(res)).toEqual(rule.allowedError);
+      } else {
+        expect(res.ok, `status ${res.status}`).toBe(true);
+      }
+    },
+  );
+
+  it.each(['manager', 'member', 'nobody'] as const)(
+    'TC-AGL-34.3-06: a create refused for %s makes no user',
+    async (caller) => {
+      const body = newUser(`refused-${caller}`);
+      const res = await send(caller, 'POST', '/admin/users', body);
+
+      expect(answer(res)).toEqual(refusal(caller));
+      const rows = await testDb(app).query(
+        'SELECT id FROM users WHERE email = $1',
+        [body.email],
+      );
+      expect(rows).toEqual([]);
+    },
+  );
+
+  it.each(
+    (['manager', 'member', 'nobody'] as const).flatMap((caller) =>
+      (['otherMember', 'otherAdmin'] as const).map(
+        (target) => [target, caller] as const,
+      ),
+    ),
+  )(
+    'TC-AGL-34.3-07: an edit of %s refused for %s changes nothing',
+    async (target, caller) => {
+      const before = await account(target);
+      const res = await send(caller, 'PATCH', `/admin/users/${ids[target]}`, {
+        fullName: 'Changed',
+        role: before.role === 'ADMIN' ? 'TEAM_MEMBER' : 'ADMIN',
+        isActive: false,
+      });
+
+      expect(answer(res)).toEqual(refusal(caller));
+      expect(await account(target)).toEqual(before);
+    },
+  );
+
+  it.each(['manager', 'member'] as const)(
+    'TC-AGL-34.3-08: a %s cannot make themselves an admin',
+    async (caller) => {
+      const res = await send(caller, 'PATCH', `/admin/users/${ids[caller]}`, {
+        role: 'ADMIN',
+      });
+
+      expect(answer(res)).toEqual(refusal(caller));
+      expect((await account(caller)).role).toBe(USERS[caller]);
+    },
+  );
+
+  // Otherwise the answer would show which user ids exist.
+  it.each(['manager', 'member'] as const)(
+    'TC-AGL-34.3-09: a %s gets the same answer for a real and an unknown user id',
+    async (caller) => {
+      const body = { fullName: 'Changed' };
+      const real = await send(
+        caller,
+        'PATCH',
+        `/admin/users/${ids.otherMember}`,
+        body,
+      );
+      const unknown = await send(
+        caller,
+        'PATCH',
+        '/admin/users/999999999999',
+        body,
+      );
+
+      expect(answer(real)).toEqual(refusal(caller));
+      expect(answer(unknown)).toEqual(answer(real));
+    },
+  );
+
+  // FR-AUTH-03: "my account stays mine".
+  it("TC-AGL-34.3-10: a password change cannot reach another user's account", async () => {
+    const otherBefore = await account('otherMember');
+    const ownBefore = await account('passwordOwner');
+    const res = await send('passwordOwner', 'POST', '/me/password', {
+      currentPassword: SEED_PASSWORD,
+      newPassword: 'NewPassw0rd',
+      id: ids.otherMember,
+      userId: ids.otherMember,
+      email: emailOf('otherMember'),
+    });
+
+    expect(res.ok, `status ${res.status}`).toBe(true);
+    expect(await account('otherMember')).toEqual(otherBefore);
+    expect((await account('passwordOwner')).password_hash).not.toBe(
+      ownBefore.password_hash,
+    );
+  });
+
+  // "Every endpoint": a new endpoint fails here until it has a row in RULES.
+  it('TC-AGL-34.3-11: every endpoint of the app has a rule', () => {
+    const { router } = app.getHttpAdapter().getInstance() as {
+      router: {
+        stack: {
+          route?: { path: string; methods: Record<string, boolean> };
+        }[];
+      };
+    };
+    const endpoints = router.stack.flatMap(({ route }) =>
+      Object.keys(route?.methods ?? {}).map(
+        (method) => `${method.toUpperCase()} ${route?.path}`,
+      ),
+    );
+
+    expect(endpoints.sort()).toEqual(
+      [...Object.keys(RULES), ...TESTED_ELSEWHERE].sort(),
+    );
+  });
+});
