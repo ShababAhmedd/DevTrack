@@ -83,4 +83,62 @@ test.describe('sign in and navigation (needs the backend)', () => {
     await expect(page).toHaveURL(/\/login$/);
     await new NavBar(page).expectSignedOut();
   });
+
+  // Demo feedback (FR-AUTH-02, NFR-SEC-02): after an admin deactivates a signed-in
+  // user, their next page change or reload ends on /login, not on home.
+  test('deactivated user is sent to the login page on the next click and after a reload @auth', async ({
+    page,
+    request,
+  }) => {
+    // Setup through the API: the admin creates a team member.
+    const email = `deactivated-${Date.now()}@devtrack.local`;
+    const temporary = 'Temp1234x';
+    const adminLogin = await request.post('/auth/login', {
+      data: { email: ADMIN.email, password: PASSWORD },
+    });
+    expect(adminLogin.ok()).toBeTruthy();
+    const { accessToken } = (await adminLogin.json()) as {
+      accessToken: string;
+    };
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    const created = await request.post('/admin/users', {
+      headers,
+      data: {
+        fullName: 'Deactivated Check',
+        email,
+        role: 'TEAM_MEMBER',
+        temporaryPassword: temporary,
+      },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { id } = (await created.json()) as { id: string };
+
+    // The new user signs in and sets their own password.
+    const login = new LoginPage(page);
+    await login.goto();
+    await login.login(email, temporary);
+    await expect(page).toHaveURL(/\/set-password$/);
+    await page.getByLabel('Temporary password').fill(temporary);
+    await page.getByLabel('New password', { exact: true }).fill('NewPass123');
+    await page.getByLabel('Confirm new password').fill('NewPass123');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await new NavBar(page).expectMenu(TEAM_MEMBER.menu);
+
+    // The admin deactivates them while they are signed in.
+    const deactivated = await request.patch(`/admin/users/${id}`, {
+      headers,
+      data: { isActive: false },
+    });
+    expect(deactivated.ok()).toBeTruthy();
+
+    // Next click: a page that does not call the API itself.
+    await page.getByRole('link', { name: 'Projects' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await new NavBar(page).expectSignedOut();
+
+    // A reload or opening home also ends on /login.
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/login$/);
+  });
 });
