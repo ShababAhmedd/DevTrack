@@ -19,8 +19,10 @@ export interface LoginResult {
 // invalid: wrong email or password (same text for both, so we never say which)
 // rate-limited: too many login requests from this address (429 RATE_LIMITED)
 // locked: too many failed logins for this account (429 TEMPORARILY_LOCKED)
+// inactive: right password, but an admin deactivated the account (403 ACCOUNT_INACTIVE)
 // server: anything else, or the backend cannot be reached
-export type LoginErrorKind = 'invalid' | 'rate-limited' | 'locked' | 'server';
+export type LoginErrorKind =
+  'invalid' | 'rate-limited' | 'locked' | 'inactive' | 'server';
 
 // The message the user sees.
 export class LoginError extends Error {
@@ -42,6 +44,9 @@ function loginErrorMessage(kind: LoginErrorKind): string {
       return 'Too many login attempts. Please try again later.';
     case 'locked':
       return 'Too many failed logins. Please try again later.';
+    // Demo feedback: gentle, and does not say "deactivated".
+    case 'inactive':
+      return "We couldn't sign you in to this account. Please contact your administrator.";
     default:
       return 'Something went wrong. Please try again.';
   }
@@ -76,6 +81,12 @@ export async function login(
   }
   if (res.status === 429) {
     throw await tooManyRequests(res); // BUG-AGL-05.1-03 and 05.1-04
+  }
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    throw new LoginError(
+      body.code === 'ACCOUNT_INACTIVE' ? 'inactive' : 'server',
+    );
   }
   if (!res.ok) {
     throw new LoginError('server');
