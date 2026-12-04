@@ -12,7 +12,7 @@ AGL-
 
 ## Checklist
 
-- [ ] Branch name follows the README (`feature/`, `docs/`, `test/` or `fix/`)
+- [ ] Branch name follows the README (`feature/`, `docs/`, `test/`, `fix/`, `chore/` or `release/`)
 - [ ] `npm run lint` passes
 - [ ] `npm run format:check` passes
 - [ ] Tests pass (`npm test`)
