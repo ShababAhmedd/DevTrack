@@ -96,7 +96,7 @@ describe('logout', () => {
     await logout();
 
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(path).toBe('/auth/logout');
+    expect(path).toBe('/api/v1/auth/logout');
     expect(init).toMatchObject({ method: 'POST', credentials: 'include' });
     expect(getAccessToken()).toBeNull();
   });

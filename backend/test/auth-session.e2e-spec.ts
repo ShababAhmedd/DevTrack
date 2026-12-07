@@ -11,7 +11,7 @@ describe('Auth: refresh and logout (e2e)', () => {
   const DEACTIVATED_USER = 'nila@devtrack.local';
 
   const refresh = (cookie?: string) => {
-    const req = request(app.getHttpServer()).post('/auth/refresh');
+    const req = request(app.getHttpServer()).post('/api/v1/auth/refresh');
     return cookie ? req.set('Cookie', cookie) : req;
   };
 
@@ -55,7 +55,7 @@ describe('Auth: refresh and logout (e2e)', () => {
 
     // Expected: the new access token is accepted (FR-AUTH-01).
     await request(app.getHttpServer())
-      .get('/auth/me')
+      .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${res.body.accessToken}`)
       .expect(200);
   });
@@ -73,7 +73,7 @@ describe('Auth: refresh and logout (e2e)', () => {
 
     // Step 1: logout succeeds (FR-AUTH-01).
     const res = await request(app.getHttpServer())
-      .post('/auth/logout')
+      .post('/api/v1/auth/logout')
       .set('Cookie', refreshCookie);
     expect(res.status).toBeLessThan(300);
 
@@ -83,7 +83,7 @@ describe('Auth: refresh and logout (e2e)', () => {
 
   // SRS silent: only check that logout without a cookie does not fail.
   it('TC-AGL-06.6-15: logout without a cookie still succeeds', async () => {
-    const res = await request(app.getHttpServer()).post('/auth/logout');
+    const res = await request(app.getHttpServer()).post('/api/v1/auth/logout');
     expect(res.status).toBeLessThan(300);
   });
 
@@ -96,7 +96,7 @@ describe('Auth: refresh and logout (e2e)', () => {
 
     // Step 2: deactivation revokes access at once (NFR-SEC-02, BUG-AGL-06.3-01 fixed).
     const me = await request(app.getHttpServer())
-      .get('/auth/me')
+      .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(401);
     expect(me.body.code).toBe('UNAUTHENTICATED');
@@ -118,7 +118,7 @@ describe('Auth: refresh and logout 401 body (BUG-AGL-06.1-02)', () => {
   };
 
   const refresh = (cookie?: string) => {
-    const req = request(app.getHttpServer()).post('/auth/refresh');
+    const req = request(app.getHttpServer()).post('/api/v1/auth/refresh');
     return cookie ? req.set('Cookie', cookie) : req;
   };
 
@@ -152,7 +152,7 @@ describe('Auth: refresh and logout 401 body (BUG-AGL-06.1-02)', () => {
   it('TC-AGL-06.6-14 (step 2): refresh after logout', async () => {
     const { refreshCookie } = await loginAs(app, SEED_USERS.admin);
     await request(app.getHttpServer())
-      .post('/auth/logout')
+      .post('/api/v1/auth/logout')
       .set('Cookie', refreshCookie)
       .expect(204);
 

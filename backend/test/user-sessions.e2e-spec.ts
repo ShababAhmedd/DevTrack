@@ -15,11 +15,11 @@ describe('Deactivation and role change end all sessions (e2e)', () => {
 
   const me = (token: string) =>
     request(app.getHttpServer())
-      .get('/auth/me')
+      .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token}`);
   const patchMember = (body: object) =>
     request(app.getHttpServer())
-      .patch(`/admin/users/${memberId}`)
+      .patch(`/api/v1/admin/users/${memberId}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send(body)
       .expect(200);
