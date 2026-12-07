@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { describe, expect, it, vi } from 'vitest';
+import { SessionService } from '../auth/session.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { AdminUsersService } from './admin-users.service.js';
 
@@ -24,10 +25,12 @@ function makeService(handler: (sql: string, params: unknown[]) => unknown[]) {
       return Promise.reject(e as Error);
     }
   });
-  const service = new AdminUsersService({
-    query,
-  } as unknown as DatabaseService);
-  return { service, calls };
+  const revokeAll = vi.fn().mockResolvedValue(undefined);
+  const service = new AdminUsersService(
+    { query } as unknown as DatabaseService,
+    { revokeAll } as unknown as SessionService,
+  );
+  return { service, calls, query, revokeAll };
 }
 
 describe('AdminUsersService.list', () => {
@@ -145,7 +148,7 @@ describe('AdminUsersService.update', () => {
   }
 
   it('changes only the fields that are sent and trims the name', async () => {
-    const { service, calls } = makeService(updated);
+    const { service, calls, revokeAll } = makeService(updated);
 
     const user = await service.update('7', { fullName: '  Rahim A ' }, admin);
 
@@ -153,30 +156,25 @@ describe('AdminUsersService.update', () => {
     const update = calls.find((c) => c.sql.startsWith('UPDATE users'))!;
     expect(update.sql).toContain('COALESCE');
     expect(update.params).toEqual(['7', 'Rahim A', null, null]);
-    expect(calls.some((c) => c.sql.includes('refresh_tokens'))).toBe(false);
+    expect(revokeAll).not.toHaveBeenCalled();
   });
 
-  it('revokes all refresh tokens when the user is deactivated (NFR-SEC-02)', async () => {
-    const { service, calls } = makeService(updated);
+  it('ends all sessions when the user is deactivated (NFR-SEC-02)', async () => {
+    const { service, query, revokeAll } = makeService(updated);
 
     await service.update('7', { isActive: false }, admin);
 
-    const revoke = calls.find((c) => c.sql.includes('refresh_tokens'))!;
-    expect(revoke.sql).toContain('revoked_at = now()');
-    expect(revoke.params).toEqual(['7']);
+    expect(revokeAll).toHaveBeenCalledExactlyOnceWith('7');
     // The user is updated first, so a refresh at the same moment already sees is_active = false.
-    expect(
-      calls.findIndex((c) => c.sql.startsWith('UPDATE users')),
-    ).toBeLessThan(calls.indexOf(revoke));
+    expect(query).toHaveBeenCalledBefore(revokeAll);
   });
 
-  it('revokes all refresh tokens when the role really changes, so the user logs in again', async () => {
-    const { service, calls } = makeService(roleChangedFrom('TEAM_MEMBER'));
+  it('ends all sessions when the role really changes, so the user logs in again', async () => {
+    const { service, revokeAll } = makeService(roleChangedFrom('TEAM_MEMBER'));
 
     await service.update('7', { role: 'PROJECT_MANAGER' }, admin);
 
-    const revoke = calls.find((c) => c.sql.includes('refresh_tokens'))!;
-    expect(revoke.params).toEqual(['7']);
+    expect(revokeAll).toHaveBeenCalledExactlyOnceWith('7');
   });
 
   it('locks the row while reading the old role, so two admins at once cannot hide a role change', async () => {
@@ -190,8 +188,8 @@ describe('AdminUsersService.update', () => {
     );
   });
 
-  it('does not revoke sessions on reactivation or when the same role is sent', async () => {
-    const { service, calls } = makeService(updated);
+  it('keeps the sessions on reactivation or when the same role is sent', async () => {
+    const { service, revokeAll } = makeService(updated);
 
     await service.update(
       '7',
@@ -199,7 +197,7 @@ describe('AdminUsersService.update', () => {
       admin,
     );
 
-    expect(calls.some((c) => c.sql.includes('refresh_tokens'))).toBe(false);
+    expect(revokeAll).not.toHaveBeenCalled();
   });
 
   it('refuses an empty change with 400 VALIDATION_FAILED', async () => {
