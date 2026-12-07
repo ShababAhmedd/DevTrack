@@ -6,48 +6,81 @@
       "has": [
         {
           "type": "host",
-          "value": "devtrack-web-git-master-devtrack4.vercel.app"
+          "value": "devtrack4-staging.vercel.app"
         }
       ],
-      "destination": "https://devtrack-api-git-master-devtrack4.vercel.app/auth/:path*"
+      "destination": "https://devtrack4-api-staging.vercel.app/auth/:path*"
     },
     {
       "source": "/me/:path*",
       "has": [
         {
           "type": "host",
-          "value": "devtrack-web-git-master-devtrack4.vercel.app"
+          "value": "devtrack4-staging.vercel.app"
         }
       ],
-      "destination": "https://devtrack-api-git-master-devtrack4.vercel.app/me/:path*"
+      "destination": "https://devtrack4-api-staging.vercel.app/me/:path*"
     },
     {
       "source": "/admin/:path*",
       "has": [
         {
           "type": "host",
-          "value": "devtrack-web-git-master-devtrack4.vercel.app"
+          "value": "devtrack4-staging.vercel.app"
         }
       ],
       "missing": [
         { "type": "header", "key": "accept", "value": ".*text/html.*" }
       ],
-      "destination": "https://devtrack-api-git-master-devtrack4.vercel.app/admin/:path*"
+      "destination": "https://devtrack4-api-staging.vercel.app/admin/:path*"
     },
     {
       "source": "/auth/:path*",
-      "destination": "https://devtrack-api-chi.vercel.app/auth/:path*"
+      "has": [
+        {
+          "type": "host",
+          "value": "devtrack-web-git-master-devtrack4.vercel.app"
+        }
+      ],
+      "destination": "https://devtrack4-api-staging.vercel.app/auth/:path*"
     },
     {
       "source": "/me/:path*",
-      "destination": "https://devtrack-api-chi.vercel.app/me/:path*"
+      "has": [
+        {
+          "type": "host",
+          "value": "devtrack-web-git-master-devtrack4.vercel.app"
+        }
+      ],
+      "destination": "https://devtrack4-api-staging.vercel.app/me/:path*"
+    },
+    {
+      "source": "/admin/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "devtrack-web-git-master-devtrack4.vercel.app"
+        }
+      ],
+      "missing": [
+        { "type": "header", "key": "accept", "value": ".*text/html.*" }
+      ],
+      "destination": "https://devtrack4-api-staging.vercel.app/admin/:path*"
+    },
+    {
+      "source": "/auth/:path*",
+      "destination": "https://devtrack4-api.vercel.app/auth/:path*"
+    },
+    {
+      "source": "/me/:path*",
+      "destination": "https://devtrack4-api.vercel.app/me/:path*"
     },
     {
       "source": "/admin/:path*",
       "missing": [
         { "type": "header", "key": "accept", "value": ".*text/html.*" }
       ],
-      "destination": "https://devtrack-api-chi.vercel.app/admin/:path*"
+      "destination": "https://devtrack4-api.vercel.app/admin/:path*"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
