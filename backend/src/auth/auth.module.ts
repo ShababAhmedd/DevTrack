@@ -27,5 +27,7 @@ import { ValidationCodeFilter } from './validation-code.filter.js';
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_FILTER, useClass: ValidationCodeFilter },
   ],
+  // User administration ends sessions on deactivation and role change.
+  exports: [SessionService],
 })
 export class AuthModule {}
