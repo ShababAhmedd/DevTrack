@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import type { AuthUser } from '../auth/jwt-auth.guard.js';
+import { SessionService } from '../auth/session.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { ListUsersDto } from './dto/list-users.dto.js';
@@ -40,7 +41,10 @@ const UNIQUE_VIOLATION = '23505';
 
 @Injectable()
 export class AdminUsersService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly sessions: SessionService,
+  ) {}
 
   async list(query: ListUsersDto) {
     const { page, size } = query;
@@ -167,14 +171,10 @@ export class AdminUsersService {
     const roleChanged = rows[0].role !== rows[0].old_role;
 
     // The user must log in again after deactivation (NFR-SEC-02) or a role change
-    // (so the app never runs with an old role). Refresh tokens are revoked here;
-    // access tokens are refused by JwtAuthGuard (is_active and role checks).
+    // (so the app never runs with an old role). Ending the sessions also keeps old
+    // access tokens refused after a reactivation or a role change back.
     if (isActive === false || roleChanged) {
-      await this.db.query(
-        `UPDATE refresh_tokens SET revoked_at = now()
-          WHERE user_id = $1 AND revoked_at IS NULL`,
-        [id],
-      );
+      await this.sessions.revokeAll(id);
     }
 
     return toAdminUser(rows[0]);
