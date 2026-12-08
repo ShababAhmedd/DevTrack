@@ -1,0 +1,189 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import type { AuthUser } from '../auth/jwt-auth.guard.js';
+import { DatabaseService } from '../database/database.service.js';
+import type { CreateProjectDto } from './dto/create-project.dto.js';
+import type { ListProjectsDto } from './dto/list-projects.dto.js';
+
+interface ProjectRow {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  objectives: string;
+  start_date: string;
+  end_date: string;
+  manager_id: string;
+  is_archived: boolean;
+  created_at: Date;
+}
+
+export interface Project {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  objectives: string;
+  startDate: string;
+  endDate: string;
+  managerId: string;
+  isArchived: boolean;
+  createdAt: Date;
+}
+
+// start_date and end_date are returned as YYYY-MM-DD text.
+const PROJECT_COLUMNS = `p.id, p.key, p.name, p.description, p.objectives,
+  to_char(p.start_date, 'YYYY-MM-DD') AS start_date,
+  to_char(p.end_date, 'YYYY-MM-DD') AS end_date,
+  p.manager_id, p.is_archived, p.created_at`;
+
+// BR-03: the one place that decides who sees a project. Admin sees all; everyone
+// else only projects they are a member of. $1 must be the caller's user id.
+// Every read of project data goes through this, so no query skips the check.
+const VISIBLE_TO_CALLER = `(
+  $2::boolean
+  OR EXISTS (SELECT 1 FROM project_members m
+              WHERE m.project_id = p.id AND m.user_id = $1)
+)`;
+
+@Injectable()
+export class ProjectsService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async create(dto: CreateProjectDto, actor: AuthUser): Promise<Project> {
+    // FR-PRJ-01: "ecom" is saved as "ECOM". Anything else is 422 naming key.
+    const key = normaliseKey(dto.key);
+
+    // Fast answer for the usual case. The unique index on upper(key) still decides
+    // when two requests arrive at the same moment (below).
+    const taken = await this.db.query(
+      `SELECT 1 FROM projects WHERE upper(key) = $1`,
+      [key],
+    );
+    if (taken.length > 0) {
+      throw keyTaken();
+    }
+
+    try {
+      // One transaction: the project and its first member are saved together or not
+      // at all. The creator is the manager and a member (BR-03: they can see it).
+      // next_issue_number is left to its default of 1, so the first issue is KEY-1.
+      return await this.db.transaction(async (query) => {
+        const rows = await query<{ id: string }>(
+          `INSERT INTO projects
+             (key, name, description, objectives, start_date, end_date, manager_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [
+            key,
+            dto.name.trim(),
+            dto.description ?? '',
+            dto.objectives ?? '',
+            dto.startDate,
+            dto.endDate,
+            actor.id,
+          ],
+        );
+        await query(
+          `INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)`,
+          [rows[0].id, actor.id],
+        );
+        const created = await query<ProjectRow>(
+          `SELECT ${PROJECT_COLUMNS} FROM projects p WHERE p.id = $1`,
+          [rows[0].id],
+        );
+        return toProject(created[0]);
+      });
+    } catch (e) {
+      // Two requests with the same key at the same moment: the second one loses.
+      if ((e as { code?: string }).code === UNIQUE_VIOLATION) {
+        throw keyTaken();
+      }
+      throw e;
+    }
+  }
+
+  async list(query: ListProjectsDto, actor: AuthUser) {
+    const { page, size } = query;
+    const isAdmin = actor.role === 'ADMIN';
+
+    const [rows, count] = await Promise.all([
+      this.db.query<ProjectRow>(
+        `SELECT ${PROJECT_COLUMNS} FROM projects p
+          WHERE ${VISIBLE_TO_CALLER}
+          ORDER BY p.created_at DESC, p.id DESC
+          LIMIT $3 OFFSET $4`,
+        [actor.id, isAdmin, size, (page - 1) * size],
+      ),
+      this.db.query<{ total: number }>(
+        `SELECT count(*)::int AS total FROM projects p WHERE ${VISIBLE_TO_CALLER}`,
+        [actor.id, isAdmin],
+      ),
+    ]);
+
+    return { items: rows.map(toProject), total: count[0].total, page, size };
+  }
+
+  async detail(key: string, actor: AuthUser): Promise<Project> {
+    // The unique index is on upper(key), so the key is matched without case.
+    // A missing project and a project the caller is not a member of give the same
+    // 404, so the response never tells whether the project exists (FR-PRJ-04).
+    const rows = await this.db.query<ProjectRow>(
+      `SELECT ${PROJECT_COLUMNS} FROM projects p
+        WHERE upper(p.key) = upper($3) AND ${VISIBLE_TO_CALLER}`,
+      [actor.id, actor.role === 'ADMIN', key],
+    );
+    if (rows.length === 0) {
+      throw new NotFoundException({
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Project not found.',
+      });
+    }
+    return toProject(rows[0]);
+  }
+}
+
+function toProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    key: row.key,
+    name: row.name,
+    description: row.description,
+    objectives: row.objectives,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    managerId: row.manager_id,
+    isArchived: row.is_archived,
+    createdAt: row.created_at,
+  };
+}
+
+// PostgreSQL error code for a unique constraint.
+const UNIQUE_VIOLATION = '23505';
+
+// 2–10 letters A–Z, in any case; saved in uppercase. Only ASCII letters count.
+function normaliseKey(value: unknown): string {
+  const key = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (!/^[A-Z]{2,10}$/.test(key)) {
+    throw new UnprocessableEntityException({
+      statusCode: 422,
+      code: 'VALIDATION_FAILED',
+      field: 'key',
+      message: ['key must be 2 to 10 letters A-Z'],
+    });
+  }
+  return key;
+}
+
+function keyTaken(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'PROJECT_KEY_TAKEN',
+    message: 'A project with this key already exists.',
+  });
+}
