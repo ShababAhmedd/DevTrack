@@ -21,7 +21,7 @@ describe('Projects: key errors (e2e)', () => {
     'key %s returns 422 with field "key", a code and a requestId',
     async (key) => {
       const res = await request(app.getHttpServer())
-        .post('/projects')
+        .post('/api/v1/projects')
         .set('Authorization', `Bearer ${token}`)
         .send({
           name: 'X',
