@@ -73,6 +73,14 @@ const RULES: Record<string, Rule> = {
     allowed: ROLES,
     path: () => `/projects/${projectKey}`,
   },
+  // AGL-11.2, FR-PRJ-02: the manager or an admin edits; a plain member of the
+  // project is refused (403). The key rule and archiving are in projects.service.spec.ts.
+  'PATCH /projects/:key': {
+    tc: '15',
+    allowed: ['admin', 'manager'],
+    path: () => `/projects/${projectKey}`,
+    body: () => ({ description: 'Edited by the matrix' }),
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
