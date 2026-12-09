@@ -36,7 +36,7 @@ describe('checkSession', () => {
     await checkSession();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('/auth/me');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/me');
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(new Headers(init.headers).get('Authorization')).toBe(
       'Bearer token-1',
@@ -53,7 +53,7 @@ describe('checkSession', () => {
 
     await checkSession();
 
-    expect(fetchMock.mock.calls[1][0]).toBe('/auth/refresh');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/refresh');
     expect(getAccessToken()).toBeNull();
     expect(assign).toHaveBeenCalledWith('/login');
   });

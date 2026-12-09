@@ -93,7 +93,7 @@ test.describe('sign in and navigation (needs the backend)', () => {
     // Setup through the API: the admin creates a team member.
     const email = `deactivated-${Date.now()}@devtrack.local`;
     const temporary = 'Temp1234x';
-    const adminLogin = await request.post('/auth/login', {
+    const adminLogin = await request.post('/api/v1/auth/login', {
       data: { email: ADMIN.email, password: PASSWORD },
     });
     expect(adminLogin.ok()).toBeTruthy();
@@ -101,7 +101,7 @@ test.describe('sign in and navigation (needs the backend)', () => {
       accessToken: string;
     };
     const headers = { Authorization: `Bearer ${accessToken}` };
-    const created = await request.post('/admin/users', {
+    const created = await request.post('/api/v1/admin/users', {
       headers,
       data: {
         fullName: 'Deactivated Check',
@@ -126,7 +126,7 @@ test.describe('sign in and navigation (needs the backend)', () => {
     await new NavBar(page).expectMenu(TEAM_MEMBER.menu);
 
     // The admin deactivates them while they are signed in.
-    const deactivated = await request.patch(`/admin/users/${id}`, {
+    const deactivated = await request.patch(`/api/v1/admin/users/${id}`, {
       headers,
       data: { isActive: false },
     });
