@@ -31,7 +31,7 @@ describe('changePassword (AGL-08.4)', () => {
     await changePassword('Temp1234', 'NewPass99');
 
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(path).toBe('/me/password');
+    expect(path).toBe('/api/v1/me/password');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({
       currentPassword: 'Temp1234',
