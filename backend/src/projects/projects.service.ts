@@ -167,9 +167,11 @@ function toProject(row: ProjectRow): Project {
 const UNIQUE_VIOLATION = '23505';
 
 // 2–10 letters A–Z, in any case; saved in uppercase. Only ASCII letters count.
+// The letters are checked BEFORE uppercasing: toUpperCase() turns "ß" into "SS",
+// so "straße" would otherwise pass as "STRASSE" (BR-14).
 function normaliseKey(value: unknown): string {
-  const key = typeof value === 'string' ? value.trim().toUpperCase() : '';
-  if (!/^[A-Z]{2,10}$/.test(key)) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!/^[A-Za-z]{2,10}$/.test(raw)) {
     throw new UnprocessableEntityException({
       statusCode: 422,
       code: 'VALIDATION_FAILED',
@@ -177,7 +179,7 @@ function normaliseKey(value: unknown): string {
       message: ['key must be 2 to 10 letters A-Z'],
     });
   }
-  return key;
+  return raw.toUpperCase();
 }
 
 function keyTaken(): ConflictException {
