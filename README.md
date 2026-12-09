@@ -108,12 +108,15 @@ The tests refuse to run if the database name does not end with `_test`. Helpers 
 
 Create a branch from `master`, then open a pull request to `master`. Name it by type:
 
-| Prefix     | Use for                                         | Example                          |
-| ---------- | ----------------------------------------------- | -------------------------------- |
-| `feature/` | App code (frontend, backend, database)          | `feature/AGL-05.1-login-form`    |
-| `docs/`    | Documents: test cases, test plan, RTM, diagrams | `docs/AGL-05.4-login-test-cases` |
-| `test/`    | Test automation: Playwright, API test suites    | `test/AGL-33.1-playwright-setup` |
-| `fix/`     | Bug fixes                                       | `fix/BUG-AGL-06.1-01`            |
+| Prefix     | Use for                                         | Example                               |
+| ---------- | ----------------------------------------------- | ------------------------------------- |
+| `feature/` | App code (frontend, backend, database)          | `feature/AGL-05.1-login-form`         |
+| `docs/`    | Documents: test cases, test plan, RTM, diagrams | `docs/AGL-05.4-login-test-cases`      |
+| `test/`    | Test automation: Playwright, API test suites    | `test/AGL-33.1-playwright-setup`      |
+| `fix/`     | Bug fixes                                       | `fix/BUG-AGL-06.1-01`                 |
+| `chore/`   | Setup and upkeep: CI, deployment, config        | `chore/AGL-09-remove-deploy-workflow` |
+
+A release uses a `release/` branch instead, for example `release/sprint-3`. The Release Master makes it from `master`, without the PRs that are not part of the release, and opens a pull request to `main` (production). After the merge and a check of production, delete the branch.
 
 ## Troubleshooting
 
