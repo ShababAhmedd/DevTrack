@@ -1,3 +1,4 @@
+import { METHODS } from 'node:http';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
@@ -36,39 +37,39 @@ interface Rule {
 
 // Written from SRS §1.3 and §5.3, not from the code. One row per endpoint.
 const RULES: Record<string, Rule> = {
-  'GET /admin/users': { tc: '01', allowed: ['admin'] },
-  'POST /admin/users': {
+  'GET /api/v1/admin/users': { tc: '01', allowed: ['admin'] },
+  'POST /api/v1/admin/users': {
     tc: '02',
     allowed: ['admin'],
     body: () => newUser('created'),
   },
-  'PATCH /admin/users/:id': {
+  'PATCH /api/v1/admin/users/:id': {
     tc: '03',
     allowed: ['admin'],
-    path: () => `/admin/users/${ids.otherMember}`,
+    path: () => `/api/v1/admin/users/${ids.otherMember}`,
     body: () => ({ fullName: 'Edited by the matrix' }),
   },
   // FR-AUTH-03. The wrong current password keeps every password as it is:
   // this error shows that the caller got past the role check.
-  'POST /me/password': {
+  'POST /api/v1/me/password': {
     tc: '04',
     allowed: ROLES,
     body: () => ({ currentPassword: 'Wrong1234', newPassword: 'NewPassw0rd' }),
     allowedError: { status: 400, code: 'CURRENT_PASSWORD_WRONG' },
   },
   // Not in the SRS. Same rule as its GET /me (role "Any"): who is signed in.
-  'GET /auth/me': { tc: '05', allowed: ROLES },
+  'GET /api/v1/auth/me': { tc: '05', allowed: ROLES },
 };
 
 // Endpoints without a row above, and where they are tested.
 const TESTED_ELSEWHERE = [
   'GET /', // app
-  'POST /auth/login', // auth-login, auth-lockout, auth-rate-limit
-  'POST /auth/refresh', // auth-session
-  'POST /auth/logout', // auth-session
-  'GET /access-check/any', // auth-roles
-  'GET /access-check/manager', // auth-roles
-  'GET /access-check/admin', // auth-roles
+  'POST /api/v1/auth/login', // auth-login, auth-lockout, auth-rate-limit
+  'POST /api/v1/auth/refresh', // auth-session
+  'POST /api/v1/auth/logout', // auth-session
+  'GET /api/v1/access-check/any', // auth-roles
+  'GET /api/v1/access-check/manager', // auth-roles
+  'GET /api/v1/access-check/admin', // auth-roles
 ];
 
 const ids = {} as Record<UserName, string>;
@@ -193,7 +194,7 @@ describe('Role and ownership matrix (e2e)', () => {
     'TC-AGL-34.3-06: a create refused for %s makes no user',
     async (caller) => {
       const body = newUser(`refused-${caller}`);
-      const res = await send(caller, 'POST', '/admin/users', body);
+      const res = await send(caller, 'POST', '/api/v1/admin/users', body);
 
       expect(answer(res)).toEqual(refusal(caller));
       const rows = await testDb(app).query(
@@ -214,11 +215,16 @@ describe('Role and ownership matrix (e2e)', () => {
     'TC-AGL-34.3-07: an edit of %s refused for %s changes nothing',
     async (target, caller) => {
       const before = await account(target);
-      const res = await send(caller, 'PATCH', `/admin/users/${ids[target]}`, {
-        fullName: 'Changed',
-        role: before.role === 'ADMIN' ? 'TEAM_MEMBER' : 'ADMIN',
-        isActive: false,
-      });
+      const res = await send(
+        caller,
+        'PATCH',
+        `/api/v1/admin/users/${ids[target]}`,
+        {
+          fullName: 'Changed',
+          role: before.role === 'ADMIN' ? 'TEAM_MEMBER' : 'ADMIN',
+          isActive: false,
+        },
+      );
 
       expect(answer(res)).toEqual(refusal(caller));
       expect(await account(target)).toEqual(before);
@@ -228,9 +234,14 @@ describe('Role and ownership matrix (e2e)', () => {
   it.each(['manager', 'member'] as const)(
     'TC-AGL-34.3-08: a %s cannot make themselves an admin',
     async (caller) => {
-      const res = await send(caller, 'PATCH', `/admin/users/${ids[caller]}`, {
-        role: 'ADMIN',
-      });
+      const res = await send(
+        caller,
+        'PATCH',
+        `/api/v1/admin/users/${ids[caller]}`,
+        {
+          role: 'ADMIN',
+        },
+      );
 
       expect(answer(res)).toEqual(refusal(caller));
       expect((await account(caller)).role).toBe(USERS[caller]);
@@ -245,13 +256,13 @@ describe('Role and ownership matrix (e2e)', () => {
       const real = await send(
         caller,
         'PATCH',
-        `/admin/users/${ids.otherMember}`,
+        `/api/v1/admin/users/${ids.otherMember}`,
         body,
       );
       const unknown = await send(
         caller,
         'PATCH',
-        '/admin/users/999999999999',
+        '/api/v1/admin/users/999999999999',
         body,
       );
 
@@ -264,7 +275,7 @@ describe('Role and ownership matrix (e2e)', () => {
   it("TC-AGL-34.3-10: a password change cannot reach another user's account", async () => {
     const otherBefore = await account('otherMember');
     const ownBefore = await account('passwordOwner');
-    const res = await send('passwordOwner', 'POST', '/me/password', {
+    const res = await send('passwordOwner', 'POST', '/api/v1/me/password', {
       currentPassword: SEED_PASSWORD,
       newPassword: 'NewPassw0rd',
       id: ids.otherMember,
@@ -288,11 +299,17 @@ describe('Role and ownership matrix (e2e)', () => {
         }[];
       };
     };
-    const endpoints = router.stack.flatMap(({ route }) =>
-      Object.keys(route?.methods ?? {}).map(
-        (method) => `${method.toUpperCase()} ${route?.path}`,
-      ),
-    );
+    // GET / is outside /api/v1, so Nest adds its 404 handler on / for every
+    // HTTP method (POST / still gets a 404). That handler is not an endpoint.
+    const answersEveryMethod = (methods: Record<string, boolean>) =>
+      METHODS.every((method) => methods[method.toLowerCase()]);
+    const endpoints = router.stack
+      .filter(({ route }) => route && !answersEveryMethod(route.methods))
+      .flatMap(({ route }) =>
+        Object.keys(route?.methods ?? {}).map(
+          (method) => `${method.toUpperCase()} ${route?.path}`,
+        ),
+      );
 
     expect(endpoints.sort()).toEqual(
       [...Object.keys(RULES), ...TESTED_ELSEWHERE].sort(),
