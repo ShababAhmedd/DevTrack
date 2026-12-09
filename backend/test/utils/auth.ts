@@ -25,7 +25,7 @@ export async function loginAs(
   password: string = SEED_PASSWORD,
 ): Promise<LoginResult> {
   const res = await request(app.getHttpServer())
-    .post('/auth/login')
+    .post('/api/v1/auth/login')
     .send({ email, password })
     .expect(200);
 

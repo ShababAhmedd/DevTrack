@@ -2,85 +2,28 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/auth/:path*",
+      "source": "/api/:path*",
       "has": [
         {
           "type": "host",
           "value": "devtrack4-staging.vercel.app"
         }
       ],
-      "destination": "https://devtrack4-api-staging.vercel.app/auth/:path*"
+      "destination": "https://devtrack4-api-staging.vercel.app/api/:path*"
     },
     {
-      "source": "/me/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "devtrack4-staging.vercel.app"
-        }
-      ],
-      "destination": "https://devtrack4-api-staging.vercel.app/me/:path*"
-    },
-    {
-      "source": "/admin/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "devtrack4-staging.vercel.app"
-        }
-      ],
-      "missing": [
-        { "type": "header", "key": "accept", "value": ".*text/html.*" }
-      ],
-      "destination": "https://devtrack4-api-staging.vercel.app/admin/:path*"
-    },
-    {
-      "source": "/auth/:path*",
+      "source": "/api/:path*",
       "has": [
         {
           "type": "host",
           "value": "devtrack-web-git-master-devtrack4.vercel.app"
         }
       ],
-      "destination": "https://devtrack4-api-staging.vercel.app/auth/:path*"
+      "destination": "https://devtrack4-api-staging.vercel.app/api/:path*"
     },
     {
-      "source": "/me/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "devtrack-web-git-master-devtrack4.vercel.app"
-        }
-      ],
-      "destination": "https://devtrack4-api-staging.vercel.app/me/:path*"
-    },
-    {
-      "source": "/admin/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "devtrack-web-git-master-devtrack4.vercel.app"
-        }
-      ],
-      "missing": [
-        { "type": "header", "key": "accept", "value": ".*text/html.*" }
-      ],
-      "destination": "https://devtrack4-api-staging.vercel.app/admin/:path*"
-    },
-    {
-      "source": "/auth/:path*",
-      "destination": "https://devtrack4-api.vercel.app/auth/:path*"
-    },
-    {
-      "source": "/me/:path*",
-      "destination": "https://devtrack4-api.vercel.app/me/:path*"
-    },
-    {
-      "source": "/admin/:path*",
-      "missing": [
-        { "type": "header", "key": "accept", "value": ".*text/html.*" }
-      ],
-      "destination": "https://devtrack4-api.vercel.app/admin/:path*"
+      "source": "/api/:path*",
+      "destination": "https://devtrack4-api.vercel.app/api/:path*"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
