@@ -11,7 +11,7 @@ describe('Auth: access token (e2e)', () => {
   const jwt = new JwtService();
 
   const me = (authorization?: string) => {
-    const req = request(app.getHttpServer()).get('/auth/me');
+    const req = request(app.getHttpServer()).get('/api/v1/auth/me');
     return authorization ? req.set('Authorization', authorization) : req;
   };
 
@@ -63,7 +63,7 @@ describe('Auth: access token (e2e)', () => {
 
   it('TC-AGL-06.6-22: a valid token is accepted on /auth/me', async () => {
     const login = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: SEED_USERS.member, password: SEED_PASSWORD })
       .expect(200);
 

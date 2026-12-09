@@ -1,6 +1,7 @@
 // Login, refresh and logout API calls (FR-AUTH-01, FR-AUTH-03).
-// Backend: POST /auth/login, POST /auth/refresh, POST /auth/logout.
+// Backend: POST /api/v1/auth/login, /api/v1/auth/refresh, /api/v1/auth/logout.
 
+import { apiPath } from './paths.ts';
 import { setAccessToken } from './token.ts';
 
 export interface LoginUser {
@@ -61,7 +62,7 @@ export async function login(
 ): Promise<LoginResult> {
   let res: Response;
   try {
-    res = await fetch('/auth/login', {
+    res = await fetch(apiPath('/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include', // keep the refresh-token cookie
@@ -104,7 +105,7 @@ export function refreshAccessToken(): Promise<RefreshResult> {
 
 async function doRefresh(): Promise<RefreshResult> {
   try {
-    const res = await fetch('/auth/refresh', {
+    const res = await fetch(apiPath('/auth/refresh'), {
       method: 'POST',
       credentials: 'include',
     });
@@ -128,7 +129,10 @@ async function doRefresh(): Promise<RefreshResult> {
 // user is always signed out on this device.
 export async function logout(): Promise<void> {
   try {
-    await fetch('/auth/logout', { method: 'POST', credentials: 'include' });
+    await fetch(apiPath('/auth/logout'), {
+      method: 'POST',
+      credentials: 'include',
+    });
   } catch {
     // network down: still sign out here
   }
