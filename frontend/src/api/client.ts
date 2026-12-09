@@ -1,11 +1,13 @@
 // Authenticated API client (AGL-05.2, FR-AUTH-03).
-// Use apiFetch for every protected API call. It:
+// Use apiFetch for every protected API call, with the path after /api/v1
+// (e.g. '/me/password'). It:
 // 1. adds "Authorization: Bearer <access token>",
 // 2. on 401, refreshes the token once and retries,
 // 3. if the session is over (401), clears the token and sends the user to /login.
 //    A server error during refresh (500, network) does not log the user out.
 
 import { refreshAccessToken } from './auth.ts';
+import { apiPath } from './paths.ts';
 import { getAccessToken, setAccessToken } from './token.ts';
 
 function send(path: string, init: RequestInit): Promise<Response> {
@@ -14,7 +16,7 @@ function send(path: string, init: RequestInit): Promise<Response> {
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  return fetch(path, { ...init, headers });
+  return fetch(apiPath(path), { ...init, headers });
 }
 
 function redirectToLogin(): void {

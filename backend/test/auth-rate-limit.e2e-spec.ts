@@ -23,13 +23,13 @@ describe('Auth: login rate limit (e2e)', () => {
     // but it still counts, and it does not add failed logins to the database.
     for (let i = 0; i < 10; i++) {
       await request(app.getHttpServer())
-        .post('/auth/login')
+        .post('/api/v1/auth/login')
         .send({ email: 'not-an-email', password: 'x' })
         .expect(400);
     }
 
     const res = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: SEED_USERS.admin, password: SEED_PASSWORD })
       .expect(429);
 
