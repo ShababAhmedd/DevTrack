@@ -2,7 +2,6 @@
 // Backend: GET and POST /admin/users, PATCH /admin/users/{id} (AGL-08.1, 08.2).
 
 import { apiFetch } from './client.ts';
-import { apiPath } from './paths.ts';
 import type { Role } from '../auth/roles.ts';
 
 export interface AdminUser {
@@ -63,7 +62,7 @@ export class AdminUsersError extends Error {
 async function call(path: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response;
   try {
-    res = await apiFetch(apiPath(path), {
+    res = await apiFetch(path, {
       ...init,
       headers: { 'Content-Type': 'application/json', ...init.headers },
     });
