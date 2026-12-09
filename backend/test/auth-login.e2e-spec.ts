@@ -12,7 +12,7 @@ describe('Auth: login (e2e)', () => {
   const INACTIVE_USER = 'tania@devtrack.local';
 
   const login = (body: object) =>
-    request(app.getHttpServer()).post('/auth/login').send(body);
+    request(app.getHttpServer()).post('/api/v1/auth/login').send(body);
 
   // SRS §5.3: a failed login is 401 INVALID_CREDENTIALS (BUG-AGL-06.1-01, fixed).
   const INVALID_CREDENTIALS = {

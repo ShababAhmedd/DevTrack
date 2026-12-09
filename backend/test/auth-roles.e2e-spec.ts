@@ -13,15 +13,15 @@ type UserKey = keyof typeof SEED_USERS;
 const MATRIX: Array<
   [tc: string, route: string, user: UserKey, status: 200 | 403]
 > = [
-  ['23', '/access-check/any', 'admin', 200],
-  ['23', '/access-check/any', 'manager', 200],
-  ['23', '/access-check/any', 'member', 200],
-  ['24', '/access-check/manager', 'admin', 200],
-  ['24', '/access-check/manager', 'manager', 200],
-  ['24', '/access-check/manager', 'member', 403],
-  ['25', '/access-check/admin', 'admin', 200],
-  ['25', '/access-check/admin', 'manager', 403],
-  ['25', '/access-check/admin', 'member', 403],
+  ['23', '/api/v1/access-check/any', 'admin', 200],
+  ['23', '/api/v1/access-check/any', 'manager', 200],
+  ['23', '/api/v1/access-check/any', 'member', 200],
+  ['24', '/api/v1/access-check/manager', 'admin', 200],
+  ['24', '/api/v1/access-check/manager', 'manager', 200],
+  ['24', '/api/v1/access-check/manager', 'member', 403],
+  ['25', '/api/v1/access-check/admin', 'admin', 200],
+  ['25', '/api/v1/access-check/admin', 'manager', 403],
+  ['25', '/api/v1/access-check/admin', 'member', 403],
 ];
 
 describe('Auth: roles (e2e)', () => {
