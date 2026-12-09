@@ -57,28 +57,28 @@ const RULES: Record<string, Rule> = {
     allowedError: { status: 400, code: 'CURRENT_PASSWORD_WRONG' },
   },
   // Not in the SRS. Same rule as its GET /me (role "Any"): who is signed in.
-  'GET /auth/me': { tc: '05', allowed: ROLES },
+  'GET /api/v1/auth/me': { tc: '05', allowed: ROLES },
   // AGL-11.1, FR-PRJ-01: only a project manager or an admin creates a project.
   // Each call needs its own key, and the rows are removed in removeTestUsers().
-  'POST /projects': {
+  'POST /api/v1/projects': {
     tc: '12',
     allowed: ['admin', 'manager'],
     body: () => newProject(),
   },
   // FR-PRJ-04 / BR-03: every role may list; what each sees is tested in projects.service.spec.ts.
-  'GET /projects': { tc: '13', allowed: ROLES },
+  'GET /api/v1/projects': { tc: '13', allowed: ROLES },
   // The project of beforeAll has all three roles as members, so each may open it.
-  'GET /projects/:key': {
+  'GET /api/v1/projects/:key': {
     tc: '14',
     allowed: ROLES,
-    path: () => `/projects/${projectKey}`,
+    path: () => `/api/v1/projects/${projectKey}`,
   },
   // AGL-11.2, FR-PRJ-02: the manager or an admin edits; a plain member of the
   // project is refused (403). The key rule and archiving are in projects.service.spec.ts.
-  'PATCH /projects/:key': {
+  'PATCH /api/v1/projects/:key': {
     tc: '15',
     allowed: ['admin', 'manager'],
-    path: () => `/projects/${projectKey}`,
+    path: () => `/api/v1/projects/${projectKey}`,
     body: () => ({ description: 'Edited by the matrix' }),
   },
 };
