@@ -17,7 +17,11 @@ import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { Roles } from './roles.decorator.js';
 import { LoginProtection } from './login-protection.js';
 import { SessionService } from './session.service.js';
-import { REFRESH_COOKIE, setRefreshCookie } from './refresh-cookie.js';
+import {
+  REFRESH_COOKIE,
+  REFRESH_COOKIE_PATH,
+  setRefreshCookie,
+} from './refresh-cookie.js';
 
 @Controller('auth')
 export class AuthController {
@@ -69,7 +73,7 @@ export class AuthController {
     if (token) {
       await this.sessions.logout(token);
     }
-    res.clearCookie(REFRESH_COOKIE, { path: '/auth' });
+    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
   }
 
   // Test route for the guard. The profile task (GET /me) can replace it later.
