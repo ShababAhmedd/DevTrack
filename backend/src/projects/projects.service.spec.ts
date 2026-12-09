@@ -67,16 +67,23 @@ describe('ProjectsService.create', () => {
     expect(created.key).toBe('ECOM');
   });
 
-  it.each(['E', 'ECOM-1', 'ECOMMERCE123', '', undefined, 5])(
-    'refuses key %j with 422 naming key',
-    async (key) => {
-      const { service } = make();
-      await expect(service.create(dto({ key }), pm)).rejects.toMatchObject({
-        status: 422,
-        response: { field: 'key' },
-      });
-    },
-  );
+  it.each([
+    'E',
+    'ECOM-1',
+    'ECOMMERCE123',
+    '',
+    undefined,
+    5,
+    'straße',
+    'ſſ',
+    'ıı',
+  ])('refuses key %j with 422 naming key', async (key) => {
+    const { service } = make();
+    await expect(service.create(dto({ key }), pm)).rejects.toMatchObject({
+      status: 422,
+      response: { field: 'key' },
+    });
+  });
 
   it('returns 409 PROJECT_KEY_TAKEN for a duplicate key in any case', async () => {
     const { service } = make({ taken: true });

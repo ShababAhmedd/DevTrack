@@ -35,12 +35,17 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     let status: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_ERROR';
     let message: string | string[] = 'Something went wrong.';
+    // Every other field of the error (for example field: "key") is kept.
+    let extra: Record<string, unknown> = {};
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const raw = exception.getResponse();
       const body: Record<string, unknown> =
         typeof raw === 'string' ? { message: raw } : { ...raw };
+      // "error" is Nest's old status name; the Problem Details "title" replaces it.
+      const { error: _error, ...rest } = body;
+      extra = rest;
       if (body.message !== undefined) {
         message = body.message as string | string[];
       }
@@ -64,6 +69,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       .type('application/problem+json')
       .set('X-Request-Id', requestId)
       .json({
+        ...extra,
         type: 'about:blank',
         title: TITLES[status] ?? 'Error',
         status,
