@@ -47,6 +47,6 @@ Sprint delete cases TC-AGL-02.5-39, 40, 41 cover SRS §4.2 only; no FR covers sp
 
 Login screen cases TC-AGL-05.4-07 to 13, 16 to 23 and 27 to 30 cover the AGL-05 acceptance criteria, SRS §1.3, §5.4, NFR-SEC or decisions by QA 2; no FR covers them.
 
-User administration cases TC-AGL-08.6-17 to 21 cover SRS §1.3 and NFR-SEC-03 (role check on every endpoint), and TC-AGL-08.6-39 (not run) covers staging; no FR covers them.
+User administration cases TC-AGL-08.6-17 to 21 cover SRS §1.3 and NFR-SEC-03 (role check on every endpoint), and TC-AGL-08.6-39 covers staging (passed, run 2, Dec 9, 2026, staging from master 96adc82); no FR covers them.
 
 Summary: 36 of 36 FRs have a row. 11 are covered, 14 are partly covered and 11 have no test case yet. The Performance and Delivery criteria in SRS §8.1 map only to NFRs (NFR-PERF, NFR-OPS), so they do not appear in this FR matrix.
