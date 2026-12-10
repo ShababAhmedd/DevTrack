@@ -59,6 +59,21 @@ const RULES: Record<string, Rule> = {
   },
   // Not in the SRS. Same rule as its GET /me (role "Any"): who is signed in.
   'GET /api/v1/auth/me': { tc: '05', allowed: ROLES },
+  // AGL-11.1, FR-PRJ-01: only a project manager or an admin creates a project.
+  // Each call needs its own key, and the rows are removed in removeTestUsers().
+  'POST /api/v1/projects': {
+    tc: '12',
+    allowed: ['admin', 'manager'],
+    body: () => newProject(),
+  },
+  // FR-PRJ-04 / BR-03: every role may list; what each sees is tested in projects.service.spec.ts.
+  'GET /api/v1/projects': { tc: '13', allowed: ROLES },
+  // The project of beforeAll has all three roles as members, so each may open it.
+  'GET /api/v1/projects/:key': {
+    tc: '14',
+    allowed: ROLES,
+    path: () => `/api/v1/projects/${projectKey}`,
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
@@ -73,6 +88,20 @@ const TESTED_ELSEWHERE = [
 ];
 
 const ids = {} as Record<UserName, string>;
+
+// Letters only: a project key is 2-10 letters A-Z. "RM" + 6 random letters.
+const randomKey = () =>
+  'RM' +
+  Array.from({ length: 6 }, () =>
+    String.fromCharCode(65 + Math.floor(Math.random() * 26)),
+  ).join('');
+const newProject = () => ({
+  name: 'Role Matrix project',
+  key: randomKey(),
+  startDate: '2026-11-02',
+  endDate: '2027-01-22',
+});
+let projectKey = '';
 
 const newUser = (name: string) => ({
   fullName: 'Role Matrix',
@@ -128,6 +157,12 @@ describe('Role and ownership matrix (e2e)', () => {
 
   async function removeTestUsers() {
     const mine = `(SELECT id FROM users WHERE email LIKE '${PREFIX}%')`;
+    // Projects made by the test users (projects.manager_id points to users).
+    const db = testDb(app);
+    const theirs = `(SELECT id FROM projects WHERE manager_id IN ${mine})`;
+    await db.query(`DELETE FROM project_members WHERE project_id IN ${theirs}`);
+    await db.query(`DELETE FROM project_members WHERE user_id IN ${mine}`);
+    await db.query(`DELETE FROM projects WHERE manager_id IN ${mine}`);
     await testDb(app).query(
       `DELETE FROM refresh_tokens WHERE user_id IN ${mine}`,
     );
@@ -148,6 +183,20 @@ describe('Role and ownership matrix (e2e)', () => {
         [`Matrix ${name}`, emailOf(name), USERS[name], SEED_USERS.admin],
       );
       ids[name] = rows[0].id;
+    }
+    // A project where manager, member and admin are all members (GET /projects/:key).
+    projectKey = randomKey();
+    const project = await testDb(app).query<{ id: string }>(
+      `INSERT INTO projects (key, name, start_date, end_date, manager_id)
+       VALUES ($1, 'Role Matrix base', '2026-11-02', '2027-01-22', $2)
+       RETURNING id`,
+      [projectKey, ids.manager],
+    );
+    for (const name of ROLES) {
+      await testDb(app).query(
+        'INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)',
+        [project[0].id, ids[name]],
+      );
     }
     // 4 of the 10 logins allowed per minute.
     for (const name of [...ROLES, 'passwordOwner'] as const) {

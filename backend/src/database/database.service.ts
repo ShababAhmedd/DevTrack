@@ -34,6 +34,33 @@ export class DatabaseService implements OnModuleDestroy {
     return result.rows;
   }
 
+  // Runs fn on one connection between BEGIN and COMMIT. If fn throws, everything
+  // is rolled back and the error is thrown again.
+  async transaction<T>(
+    fn: (
+      query: <R extends QueryResultRow = any>(
+        text: string,
+        params?: unknown[],
+      ) => Promise<R[]>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn(async (text, params = []) => {
+        const r = await client.query(text, params);
+        return r.rows;
+      });
+      await client.query('COMMIT');
+      return result;
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
   async onModuleDestroy() {
     await this.pool.end();
   }

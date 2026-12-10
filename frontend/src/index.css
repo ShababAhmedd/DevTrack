@@ -230,12 +230,17 @@ body {
   background-color: #f6f8fa;
 }
 
-.form .checkbox {
+.form .checkbox,
+.login-form .checkbox {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
   font-weight: 400;
+}
+
+.login-form .checkbox input {
+  padding: 0;
 }
 
 .button {
