@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
@@ -10,6 +11,7 @@ import type { AuthUser } from '../auth/jwt-auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { AddMembersDto } from './dto/add-members.dto.js';
 import type { CreateProjectDto } from './dto/create-project.dto.js';
+import type { UpdateProjectDto } from './dto/update-project.dto.js';
 import type { ListProjectsDto } from './dto/list-projects.dto.js';
 import {
   assertManagerOrAdmin,
@@ -147,14 +149,103 @@ export class ProjectsService {
       [actor.id, actor.role === 'ADMIN', key],
     );
     if (rows.length === 0) {
-      throw new NotFoundException({
-        statusCode: 404,
-        code: 'NOT_FOUND',
-        message: 'Project not found.',
-      });
+      throw projectNotFound();
     }
     return toProject(rows[0]);
   }
+
+  // FR-PRJ-02: edit details and archive. Only the project's manager or an admin.
+  // Order of answers: 404 (missing or not a member), 403 (member, not manager),
+  // 422 FIELD_IMMUTABLE (key), 409 PROJECT_ARCHIVED, 400 (merged dates).
+  async update(
+    key: string,
+    dto: UpdateProjectDto,
+    actor: AuthUser,
+  ): Promise<Project> {
+    const isAdmin = actor.role === 'ADMIN';
+    return this.db.transaction(async (query) => {
+      // FOR UPDATE: two edits of one project run one after the other, so the
+      // merged dates are always checked against the latest saved values.
+      const rows = await query<ProjectRow>(
+        `SELECT ${PROJECT_COLUMNS} FROM projects p
+          WHERE upper(p.key) = upper($3) AND ${VISIBLE_TO_CALLER}
+          FOR UPDATE OF p`,
+        [actor.id, isAdmin, key],
+      );
+      if (rows.length === 0) {
+        throw projectNotFound();
+      }
+      const current = rows[0];
+      if (!isAdmin && current.manager_id !== actor.id) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'FORBIDDEN_ROLE',
+          message: 'Only the project manager or an admin can edit a project.',
+        });
+      }
+
+      // BR-14: the key never changes, not even to the same value.
+      if (dto.key !== undefined) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: 'FIELD_IMMUTABLE',
+          field: 'key',
+          message: ['key cannot be changed'],
+        });
+      }
+
+      // BR-15: an archived project is read-only.
+      if (current.is_archived) {
+        throw projectArchived();
+      }
+
+      // The rule is checked on the merged values, not only on the fields sent.
+      const startDate = dto.startDate ?? current.start_date;
+      const endDate = dto.endDate ?? current.end_date;
+      if (endDate < startDate) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          field: 'endDate',
+          message: ['endDate must not be before startDate'],
+        });
+      }
+
+      const updated = await query<ProjectRow>(
+        `UPDATE projects p
+            SET name = $2, description = $3, objectives = $4,
+                start_date = $5, end_date = $6, is_archived = $7
+          WHERE p.id = $1
+          RETURNING ${PROJECT_COLUMNS}`,
+        [
+          current.id,
+          dto.name?.trim() ?? current.name,
+          dto.description ?? current.description,
+          dto.objectives ?? current.objectives,
+          startDate,
+          endDate,
+          dto.isArchived === true,
+        ],
+      );
+      return toProject(updated[0]);
+    });
+  }
+
+  // BR-15: shared check for every write into a project (issues, sprints, edits).
+  // Archived gives 409 PROJECT_ARCHIVED; an unknown key gives 404.
+  async assertProjectActive(key: string): Promise<void> {
+    const rows = await this.db.query<{ is_archived: boolean }>(
+      `SELECT is_archived FROM projects WHERE upper(key) = upper($1)`,
+      [key],
+    );
+    if (rows.length === 0) {
+      throw projectNotFound();
+    }
+    if (rows[0].is_archived) {
+      throw projectArchived();
+    }
+  }
+
   // FR-PRJ-03: GET /projects/{key}/members, any member (guard already checked).
   async listMembers(project: ProjectAccess) {
     const rows = await this.db.query<{
@@ -351,6 +442,14 @@ async function lockActiveProject(
     throw projectNotFound();
   }
   assertProjectActive({ ...project, isArchived: rows[0].is_archived });
+}
+
+function projectArchived(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'PROJECT_ARCHIVED',
+    message: 'This project is archived and read-only.',
+  });
 }
 
 function memberNotFound(): NotFoundException {

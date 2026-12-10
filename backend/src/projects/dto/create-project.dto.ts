@@ -35,7 +35,7 @@ export function isRealDate(value: unknown): value is string {
 }
 
 @ValidatorConstraint({ name: 'isRealDate', async: false })
-class IsRealDate implements ValidatorConstraintInterface {
+export class IsRealDate implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return isRealDate(value);
   }

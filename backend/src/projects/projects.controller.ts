@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -17,6 +18,7 @@ import type { AuthUser } from '../auth/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { AddMembersDto } from './dto/add-members.dto.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
+import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ListProjectsDto } from './dto/list-projects.dto.js';
 import { ProjectMemberGuard, type ProjectRequest } from './project-access.js';
 import { ProblemDetailsFilter } from './problem-details.filter.js';
@@ -83,5 +85,17 @@ export class ProjectsController {
     @Req() req: ProjectRequest,
   ): Promise<void> {
     await this.projects.removeMember(req.project, userId, req.user);
+  }
+
+  // FR-PRJ-02: edit and archive. The service decides 404 / 403 so a non-member
+  // cannot learn that the project exists.
+  @Patch(':key')
+  @Roles('ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER')
+  update(
+    @Param('key') key: string,
+    @Body() dto: UpdateProjectDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.projects.update(key, dto, req.user);
   }
 }

@@ -1,5 +1,11 @@
 import type { ExecutionContext } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,6 +15,7 @@ import {
   assertAssignableMember,
   ProjectMemberGuard,
 } from './project-access.js';
+import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ProjectsService } from './projects.service.js';
 
 const projectRow = {
@@ -389,5 +396,173 @@ describe('ProjectMemberGuard (BR-03)', () => {
       managerId: '7',
       isArchived: false,
     });
+  });
+});
+
+describe('ProjectsService.update (FR-PRJ-02, BR-14, BR-15)', () => {
+  const admin = { id: '1', role: 'ADMIN' };
+  const stranger = { id: '5', role: 'TEAM_MEMBER' };
+
+  // lookup: rows returned by the SELECT ... FOR UPDATE. The UPDATE returns the row.
+  function makeUpdate(lookup: object[]) {
+    const calls: { sql: string; params: unknown[] }[] = [];
+    const transaction = vi.fn(
+      async (
+        fn: (q: (s: string, p?: unknown[]) => Promise<unknown[]>) => unknown,
+      ) =>
+        fn((sql, params = []) => {
+          calls.push({ sql, params });
+          return Promise.resolve(
+            sql.startsWith('UPDATE') ? [projectRow] : lookup,
+          );
+        }),
+    );
+    const service = new ProjectsService({
+      transaction,
+    } as unknown as DatabaseService);
+    return { service, calls };
+  }
+  const saved = (over: object = {}) => [{ ...projectRow, ...over }];
+  const code = (e: unknown) =>
+    (e as { getResponse(): { code: string } }).getResponse().code;
+
+  it('manager edits only the fields sent; the others keep the saved value', async () => {
+    const { service, calls } = makeUpdate(saved());
+    await service.update('ecom', { name: ' New ' }, pm);
+    expect(calls[0].sql).toContain('FOR UPDATE');
+    expect(calls[1].params).toEqual([
+      '1',
+      'New',
+      '',
+      '',
+      '2026-11-02',
+      '2027-01-22',
+      false,
+    ]);
+  });
+
+  it('admin who is not the manager can edit', async () => {
+    const { service } = makeUpdate(saved());
+    await expect(
+      service.update('ECOM', { name: 'x' }, admin),
+    ).resolves.toBeDefined();
+  });
+
+  it('another member gets 403 FORBIDDEN_ROLE', async () => {
+    const { service, calls } = makeUpdate(saved());
+    const err = await service
+      .update('ECOM', { name: 'x' }, member)
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenException);
+    expect(code(err)).toBe('FORBIDDEN_ROLE');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('non-member or missing project gets the same 404', async () => {
+    const { service } = makeUpdate([]);
+    await expect(service.update('ECOM', {}, stranger)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it.each(['NEWKEY', 'ECOM', 'ecom', 5, null])(
+    'key %j in the body gives 422 FIELD_IMMUTABLE and saves nothing',
+    async (key) => {
+      const { service, calls } = makeUpdate(saved());
+      const err = await service
+        .update('ECOM', { key } as never, pm)
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(UnprocessableEntityException);
+      expect(code(err)).toBe('FIELD_IMMUTABLE');
+      expect(err.getResponse().field).toBe('key');
+      expect(calls.some((c) => c.sql.startsWith('UPDATE'))).toBe(false);
+    },
+  );
+
+  it('checks endDate against the saved startDate when only endDate is sent', async () => {
+    const { service } = makeUpdate(saved());
+    const err = await service
+      .update('ECOM', { endDate: '2026-11-01' }, pm)
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(err.getResponse().field).toBe('endDate');
+  });
+
+  it('checks startDate against the saved endDate when only startDate is sent', async () => {
+    const { service } = makeUpdate(saved());
+    await expect(
+      service.update('ECOM', { startDate: '2027-02-01' }, pm),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('isArchived true archives the project', async () => {
+    const { service, calls } = makeUpdate(saved());
+    await service.update('ECOM', { isArchived: true }, pm);
+    expect(calls[1].params[6]).toBe(true);
+  });
+
+  it('isArchived false on an active project keeps it active', async () => {
+    const { service, calls } = makeUpdate(saved());
+    await service.update('ECOM', { isArchived: false }, pm);
+    expect(calls[1].params[6]).toBe(false);
+  });
+
+  it('an archived project refuses edits with 409 PROJECT_ARCHIVED', async () => {
+    const { service, calls } = makeUpdate(saved({ is_archived: true }));
+    const err = await service.update('ECOM', { name: 'x' }, pm).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(code(err)).toBe('PROJECT_ARCHIVED');
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe('ProjectsService.assertProjectActive (BR-15)', () => {
+  const run = (rows: object[]) =>
+    new ProjectsService({
+      query: vi.fn().mockResolvedValue(rows),
+    } as unknown as DatabaseService).assertProjectActive('ecom');
+
+  it('passes for an active project', async () => {
+    await expect(run([{ is_archived: false }])).resolves.toBeUndefined();
+  });
+  it('409 PROJECT_ARCHIVED for an archived project', async () => {
+    await expect(run([{ is_archived: true }])).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'PROJECT_ARCHIVED' },
+    });
+  });
+  it('404 for an unknown key', async () => {
+    await expect(run([])).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('UpdateProjectDto', () => {
+  const errorsOf = async (body: object) =>
+    (await validate(plainToInstance(UpdateProjectDto, body))).map(
+      (e) => e.property,
+    );
+
+  it('accepts an empty body and a partial body', async () => {
+    expect(await errorsOf({})).toEqual([]);
+    expect(await errorsOf({ endDate: '2027-01-22', isArchived: true })).toEqual(
+      [],
+    );
+  });
+  it.each([
+    'name',
+    'description',
+    'objectives',
+    'startDate',
+    'endDate',
+    'isArchived',
+  ])('refuses null for %s', async (field) => {
+    expect(await errorsOf({ [field]: null })).toContain(field);
+  });
+  it('refuses bad name, dates and isArchived', async () => {
+    expect(await errorsOf({ name: '' })).toContain('name');
+    expect(await errorsOf({ name: 'x'.repeat(121) })).toContain('name');
+    expect(await errorsOf({ startDate: '2026-02-31' })).toContain('startDate');
+    expect(await errorsOf({ endDate: 'soon' })).toContain('endDate');
+    expect(await errorsOf({ isArchived: 'yes' })).toContain('isArchived');
   });
 });
