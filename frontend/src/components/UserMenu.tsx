@@ -1,21 +1,16 @@
+import { ChevronsUpDown, LogOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { logout } from '../api/auth.ts';
 import { ROLE_LABELS, type Role } from '../auth/roles.ts';
-
-// "Karim Hossain" → "KH"
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  const letters = parts.length > 1 ? [parts[0], parts.at(-1)!] : parts;
-  return letters.map((p) => p[0]?.toUpperCase() ?? '').join('');
-}
+import { initials } from '../users/initials.ts';
 
 interface Props {
   name: string | null;
   role: Role;
 }
 
-// Top-right user menu: who is signed in, and Sign out.
+// User menu at the bottom of the sidebar: who is signed in, and Sign out.
 function UserMenu({ name, role }: Props) {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -67,9 +62,15 @@ function UserMenu({ name, role }: Props) {
         <span className="user-menu-avatar" aria-hidden="true">
           {initials(shownName)}
         </span>
-        <span className="user-menu-caret" aria-hidden="true">
-          ▾
+        <span className="user-menu-text" aria-hidden="true">
+          <strong>{shownName}</strong>
+          <span>{ROLE_LABELS[role]}</span>
         </span>
+        <ChevronsUpDown
+          className="user-menu-caret"
+          size={16}
+          aria-hidden="true"
+        />
       </button>
       {open && (
         <div className="user-menu-panel">
@@ -86,6 +87,7 @@ function UserMenu({ name, role }: Props) {
               onClick={() => void signOut()}
               disabled={signingOut}
             >
+              <LogOut size={16} aria-hidden="true" />
               {signingOut ? 'Signing out...' : 'Sign out'}
             </button>
           </div>
