@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -58,13 +59,27 @@ export class AuthService {
     const hash = user ? user.password_hash : await this.dummyHash;
     const passwordOk = await argon2.verify(hash, password).catch(() => false);
 
-    if (!user || !user.is_active || !passwordOk) {
+    // FR-AUTH-01: unknown email and wrong password get the same answer.
+    if (!user || !passwordOk) {
       await this.recordFailure(key);
       throw new UnauthorizedException({
         statusCode: 401,
         code: 'INVALID_CREDENTIALS',
         message: 'Invalid email or password',
         error: 'Unauthorized',
+      });
+    }
+
+    // Demo feedback: a deactivated user with the right password gets a gentle
+    // answer of their own. Only someone who knows the password sees it, so a
+    // wrong guess still reveals nothing. Not a failed login: nothing was guessed.
+    if (!user.is_active) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_INACTIVE',
+        message:
+          "We couldn't sign you in to this account. Please contact your administrator.",
+        error: 'Forbidden',
       });
     }
 

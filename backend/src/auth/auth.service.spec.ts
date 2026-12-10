@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../database/database.service.js';
@@ -92,12 +92,32 @@ describe('AuthService.login', () => {
     );
   });
 
-  it('rejects an inactive user with the same generic 401', async () => {
-    const { service } = makeService({
+  it('rejects an inactive user with the right password with 403 ACCOUNT_INACTIVE, not counted as a failure', async () => {
+    const { service, sqls } = makeService({
       user: { ...activeUser, is_active: false },
     });
     await expect(
       service.login('admin@devtrack.local', 'Passw0rd1'),
+    ).rejects.toThrow(
+      new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_INACTIVE',
+        message:
+          "We couldn't sign you in to this account. Please contact your administrator.",
+        error: 'Forbidden',
+      }),
+    );
+    expect(sqls.some((s) => s.includes('INSERT INTO failed_logins'))).toBe(
+      false,
+    );
+  });
+
+  it('rejects an inactive user with a wrong password with the generic 401 and records the failure', async () => {
+    const { service, sqls } = makeService({
+      user: { ...activeUser, is_active: false },
+    });
+    await expect(
+      service.login('admin@devtrack.local', 'wrong'),
     ).rejects.toThrow(
       new UnauthorizedException({
         statusCode: 401,
@@ -105,6 +125,9 @@ describe('AuthService.login', () => {
         message: 'Invalid email or password',
         error: 'Unauthorized',
       }),
+    );
+    expect(sqls.some((s) => s.includes('INSERT INTO failed_logins'))).toBe(
+      true,
     );
   });
 
