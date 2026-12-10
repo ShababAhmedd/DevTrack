@@ -3,7 +3,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { assertAssignableMember } from '../src/projects/project-access.js';
 import { loginAs, SEED_USERS } from './utils/auth.js';
-import { testDb } from './utils/db.js';
+import { createAdminDb, testDb, type AdminDb } from './utils/db.js';
 import { createTestApp } from './utils/test-app.js';
 
 // AGL-11.3 (FR-PRJ-03, FR-PRJ-04, BR-03, BR-06): add and remove project members.
@@ -23,6 +23,8 @@ describe('Project members (e2e)', () => {
   let key2 = '';
 
   const db = () => testDb(app);
+  // Owner connection for clean-up only: devtrack_app cannot delete activities.
+  let admin: AdminDb;
   const call = (who: string, method: 'get' | 'post' | 'delete', path: string) =>
     request(app.getHttpServer())
       [method](`/api/v1/projects${path}`)
@@ -31,20 +33,21 @@ describe('Project members (e2e)', () => {
   async function cleanup() {
     const mine = `(SELECT id FROM users WHERE email LIKE '${PREFIX}%')`;
     const theirs = `(SELECT id FROM projects WHERE manager_id IN ${mine})`;
-    await db().query(`DELETE FROM issues WHERE project_id IN ${theirs}`);
-    await db().query(`DELETE FROM activities WHERE project_id IN ${theirs}`);
-    await db().query(
+    await admin.query(`DELETE FROM issues WHERE project_id IN ${theirs}`);
+    await admin.query(`DELETE FROM activities WHERE project_id IN ${theirs}`);
+    await admin.query(
       `DELETE FROM project_members WHERE project_id IN ${theirs}`,
     );
-    await db().query(`DELETE FROM project_members WHERE user_id IN ${mine}`);
-    await db().query(`DELETE FROM projects WHERE manager_id IN ${mine}`);
-    await db().query(`DELETE FROM refresh_tokens WHERE user_id IN ${mine}`);
-    await db().query(`DELETE FROM sessions WHERE user_id IN ${mine}`);
-    await db().query(`DELETE FROM users WHERE email LIKE '${PREFIX}%'`);
+    await admin.query(`DELETE FROM project_members WHERE user_id IN ${mine}`);
+    await admin.query(`DELETE FROM projects WHERE manager_id IN ${mine}`);
+    await admin.query(`DELETE FROM refresh_tokens WHERE user_id IN ${mine}`);
+    await admin.query(`DELETE FROM sessions WHERE user_id IN ${mine}`);
+    await admin.query(`DELETE FROM users WHERE email LIKE '${PREFIX}%'`);
   }
 
   beforeAll(async () => {
     app = await createTestApp();
+    admin = createAdminDb();
     await cleanup();
     const roles = {
       manager: 'PROJECT_MANAGER',
@@ -93,6 +96,7 @@ describe('Project members (e2e)', () => {
       await cleanup();
       await app.close();
     }
+    await admin?.end();
   });
 
   it('manager adds a member twice: no error, no duplicate row, listed once', async () => {
