@@ -109,6 +109,9 @@ jobs:
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://devtrack_app:devtrack_app@localhost:5432/devtrack?schema=public
+          # Test clean-up only: the owner login, because devtrack_app may not delete
+          # activities (append-only). The app and the API calls still use devtrack_app.
+          TEST_ADMIN_DATABASE_URL: postgresql://devtrack:devtrack@localhost:5432/devtrack?schema=public
           # The app will not start without this. Test-only value, not a real secret.
           JWT_ACCESS_SECRET: ci-test-only-secret-not-used-anywhere-else
 
