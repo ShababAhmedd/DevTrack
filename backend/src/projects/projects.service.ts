@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -147,7 +148,7 @@ export class ProjectsService {
 
   // FR-PRJ-02: edit details and archive. Only the project's manager or an admin.
   // Order of answers: 404 (missing or not a member), 403 (member, not manager),
-  // 422 FIELD_IMMUTABLE (key), 409 PROJECT_ARCHIVED, 422 (merged dates).
+  // 422 FIELD_IMMUTABLE (key), 409 PROJECT_ARCHIVED, 400 (merged dates).
   async update(
     key: string,
     dto: UpdateProjectDto,
@@ -194,8 +195,8 @@ export class ProjectsService {
       const startDate = dto.startDate ?? current.start_date;
       const endDate = dto.endDate ?? current.end_date;
       if (endDate < startDate) {
-        throw new UnprocessableEntityException({
-          statusCode: 422,
+        throw new BadRequestException({
+          statusCode: 400,
           code: 'VALIDATION_FAILED',
           field: 'endDate',
           message: ['endDate must not be before startDate'],

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -253,7 +254,7 @@ describe('ProjectsService.update (FR-PRJ-02, BR-14, BR-15)', () => {
     const err = await service
       .update('ECOM', { endDate: '2026-11-01' }, pm)
       .catch((e) => e);
-    expect(err).toBeInstanceOf(UnprocessableEntityException);
+    expect(err).toBeInstanceOf(BadRequestException);
     expect(err.getResponse().field).toBe('endDate');
   });
 
@@ -261,7 +262,7 @@ describe('ProjectsService.update (FR-PRJ-02, BR-14, BR-15)', () => {
     const { service } = makeUpdate(saved());
     await expect(
       service.update('ECOM', { startDate: '2027-02-01' }, pm),
-    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('isArchived true archives the project', async () => {

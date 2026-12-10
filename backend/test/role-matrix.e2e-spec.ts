@@ -386,7 +386,7 @@ describe('Role and ownership matrix (e2e)', () => {
     [{ endDate: '2026-11-01' }, 'only endDate is before the saved startDate'],
     [{ startDate: '2027-02-01' }, 'only startDate is after the saved endDate'],
   ])(
-    'TC-AGL-34.3-17: %j is 422 naming endDate (%s) and changes nothing',
+    'TC-AGL-34.3-17: %j is 400 naming endDate (%s) and changes nothing',
     async (body, _why) => {
       const key = await ownProject();
       const before = await projectRow(key);
@@ -397,7 +397,7 @@ describe('Role and ownership matrix (e2e)', () => {
         body,
       );
 
-      expect(answer(res)).toEqual({ status: 422, code: 'VALIDATION_FAILED' });
+      expect(answer(res)).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
       expect((res.body as { field?: string }).field).toBe('endDate');
       expect(await projectRow(key)).toEqual(before);
     },
