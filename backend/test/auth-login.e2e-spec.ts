@@ -117,14 +117,31 @@ describe('Auth: login (e2e)', () => {
     expect(res.body.code).toBe('VALIDATION_FAILED');
   });
 
-  it('TC-AGL-06.6-08: an inactive user cannot log in (401)', async () => {
+  // Demo feedback: a deactivated user with the right password gets 403
+  // ACCOUNT_INACTIVE; with a wrong password, the same 401 as anyone else.
+  it('TC-AGL-06.6-08: an inactive user cannot log in (403 ACCOUNT_INACTIVE with the right password)', async () => {
     await setUserActive(app, INACTIVE_USER, false);
 
     const res = await login({
       email: INACTIVE_USER,
       password: SEED_PASSWORD,
-    }).expect(401);
+    }).expect(403);
 
-    expect(res.body).toEqual(INVALID_CREDENTIALS);
+    expect(res.body).toEqual({
+      statusCode: 403,
+      code: 'ACCOUNT_INACTIVE',
+      message:
+        "We couldn't sign you in to this account. Please contact your administrator.",
+      error: 'Forbidden',
+    });
+    expect(res.body.accessToken).toBeUndefined();
+    expect(res.headers['set-cookie']).toBeUndefined();
+
+    // A wrong password on the same account reveals nothing.
+    const wrong = await login({
+      email: INACTIVE_USER,
+      password: 'Wrong-password-1',
+    }).expect(401);
+    expect(wrong.body).toEqual(INVALID_CREDENTIALS);
   });
 });
