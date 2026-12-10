@@ -14,6 +14,7 @@ import {
   fullNameProblem,
 } from '../users/rules.ts';
 import Dialog from './Dialog.tsx';
+import PasswordInput from './PasswordInput.tsx';
 
 interface FieldErrors {
   fullName?: string;
@@ -40,7 +41,6 @@ function UserFormDialog({ user, isSelf, onClose, onSaved }: Props) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>(user?.role ?? 'TEAM_MEMBER');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -221,10 +221,9 @@ function UserFormDialog({ user, isSelf, onClose, onSaved }: Props) {
         {!editing && (
           <>
             <label htmlFor="user-password">Temporary password</label>
-            <input
+            <PasswordInput
               id="user-password"
               ref={passwordRef}
-              type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
               value={password}
               onChange={(e) => {
@@ -248,14 +247,6 @@ function UserFormDialog({ user, isSelf, onClose, onSaved }: Props) {
                 user sets their own password at first sign-in.
               </p>
             )}
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={showPassword}
-                onChange={(e) => setShowPassword(e.target.checked)}
-              />
-              Show password
-            </label>
           </>
         )}
 
