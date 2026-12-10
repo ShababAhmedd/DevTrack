@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -13,6 +14,7 @@ import type { Request } from 'express';
 import type { AuthUser } from '../auth/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
+import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ListProjectsDto } from './dto/list-projects.dto.js';
 import { ProblemDetailsFilter } from './problem-details.filter.js';
 import { ProjectsService } from './projects.service.js';
@@ -48,5 +50,17 @@ export class ProjectsController {
   @Roles('ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER')
   detail(@Param('key') key: string, @Req() req: AuthedRequest) {
     return this.projects.detail(key, req.user);
+  }
+
+  // FR-PRJ-02: edit and archive. The service decides 404 / 403 so a non-member
+  // cannot learn that the project exists.
+  @Patch(':key')
+  @Roles('ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER')
+  update(
+    @Param('key') key: string,
+    @Body() dto: UpdateProjectDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.projects.update(key, dto, req.user);
   }
 }

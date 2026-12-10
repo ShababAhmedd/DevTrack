@@ -74,6 +74,14 @@ const RULES: Record<string, Rule> = {
     allowed: ROLES,
     path: () => `/api/v1/projects/${projectKey}`,
   },
+  // AGL-11.2, FR-PRJ-02: only the project's manager or an admin edits. The member
+  // of the same project is refused with 403 (by the service, not the role guard).
+  'PATCH /api/v1/projects/:key': {
+    tc: '15',
+    allowed: ['admin', 'manager'],
+    path: () => `/api/v1/projects/${projectKey}`,
+    body: () => ({ description: 'Edited by the matrix' }),
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
@@ -337,6 +345,96 @@ describe('Role and ownership matrix (e2e)', () => {
     expect((await account('passwordOwner')).password_hash).not.toBe(
       ownBefore.password_hash,
     );
+  });
+
+  // AGL-11.2, FR-PRJ-02, BR-14, BR-15. Each test makes its own project (as the
+  // manager), so archiving one never changes the project of the other tests.
+  // The rows are removed in removeTestUsers() with the rest of the manager's projects.
+  async function ownProject() {
+    const res = await send('manager', 'POST', '/api/v1/projects', newProject());
+    expect(res.status, 'project not created').toBe(201);
+    return (res.body as { key: string }).key;
+  }
+  const projectRow = async (key: string) =>
+    (
+      await testDb(app).query(
+        `SELECT name, description, key, is_archived,
+                to_char(start_date, 'YYYY-MM-DD') AS start_date,
+                to_char(end_date, 'YYYY-MM-DD') AS end_date
+           FROM projects WHERE key = $1`,
+        [key],
+      )
+    )[0];
+
+  it.each(['NEWKEY', 'ECOM'])(
+    'TC-AGL-34.3-16: key %s in the body is 422 FIELD_IMMUTABLE and changes nothing',
+    async (newKey) => {
+      const key = await ownProject();
+      const before = await projectRow(key);
+      const res = await send('manager', 'PATCH', `/api/v1/projects/${key}`, {
+        key: newKey === 'ECOM' ? key : newKey,
+        name: 'Should not be saved',
+      });
+
+      expect(answer(res)).toEqual({ status: 422, code: 'FIELD_IMMUTABLE' });
+      expect((res.body as { field?: string }).field).toBe('key');
+      expect(await projectRow(key)).toEqual(before);
+    },
+  );
+
+  it.each([
+    [{ endDate: '2026-11-01' }, 'only endDate is before the saved startDate'],
+    [{ startDate: '2027-02-01' }, 'only startDate is after the saved endDate'],
+  ])(
+    'TC-AGL-34.3-17: %j is 400 naming endDate (%s) and changes nothing',
+    async (body, _why) => {
+      const key = await ownProject();
+      const before = await projectRow(key);
+      const res = await send(
+        'manager',
+        'PATCH',
+        `/api/v1/projects/${key}`,
+        body,
+      );
+
+      expect(answer(res)).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      expect((res.body as { field?: string }).field).toBe('endDate');
+      expect(await projectRow(key)).toEqual(before);
+    },
+  );
+
+  it('TC-AGL-34.3-18: archive, then every edit is 409 PROJECT_ARCHIVED but reading still works', async () => {
+    const key = await ownProject();
+    const url = `/api/v1/projects/${key}`;
+
+    const archived = await send('manager', 'PATCH', url, { isArchived: true });
+    expect(archived.status).toBe(200);
+    expect((archived.body as { isArchived: boolean }).isArchived).toBe(true);
+
+    const before = await projectRow(key);
+    for (const caller of ['manager', 'admin'] as const) {
+      const res = await send(caller, 'PATCH', url, { name: 'Another' });
+      expect(answer(res)).toEqual({ status: 409, code: 'PROJECT_ARCHIVED' });
+    }
+    expect(await projectRow(key)).toEqual(before);
+    expect((await send('manager', 'GET', url)).status).toBe(200);
+  });
+
+  it('TC-AGL-34.3-19: isArchived false keeps an active project active, and a valid edit is saved', async () => {
+    const key = await ownProject();
+    const res = await send('manager', 'PATCH', `/api/v1/projects/${key}`, {
+      name: ' Renamed ',
+      isArchived: false,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: 'Renamed', isArchived: false });
+    expect(await projectRow(key)).toMatchObject({
+      name: 'Renamed',
+      is_archived: false,
+      start_date: '2026-11-02',
+      end_date: '2027-01-22',
+    });
   });
 
   // "Every endpoint": a new endpoint fails here until it has a row in RULES.
