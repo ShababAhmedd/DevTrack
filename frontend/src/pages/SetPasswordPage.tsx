@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { changePassword, ChangePasswordError } from '../api/me.ts';
 import { passwordProblem } from '../auth/password-rule.ts';
 import { useSession } from '../auth/useSession.ts';
+import PasswordInput from '../components/PasswordInput.tsx';
 
 interface FieldErrors {
   current?: string;
@@ -33,7 +34,6 @@ function SetPasswordPage() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [showPasswords, setShowPasswords] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -102,9 +102,8 @@ function SetPasswordPage() {
         )}
 
         <label htmlFor="current-password">Temporary password</label>
-        <input
+        <PasswordInput
           id="current-password"
-          type={showPasswords ? 'text' : 'password'}
           autoComplete="current-password"
           value={current}
           onChange={(e) => {
@@ -121,9 +120,8 @@ function SetPasswordPage() {
         )}
 
         <label htmlFor="new-password">New password</label>
-        <input
+        <PasswordInput
           id="new-password"
-          type={showPasswords ? 'text' : 'password'}
           autoComplete="new-password"
           value={next}
           onChange={(e) => {
@@ -144,9 +142,8 @@ function SetPasswordPage() {
         )}
 
         <label htmlFor="confirm-password">Confirm new password</label>
-        <input
+        <PasswordInput
           id="confirm-password"
-          type={showPasswords ? 'text' : 'password'}
           autoComplete="new-password"
           value={confirm}
           onChange={(e) => {
@@ -161,14 +158,6 @@ function SetPasswordPage() {
             {fieldErrors.confirm}
           </p>
         )}
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={showPasswords}
-            onChange={(e) => setShowPasswords(e.target.checked)}
-          />
-          Show passwords
-        </label>
 
         <button type="submit" disabled={submitting}>
           {submitting ? 'Saving...' : 'Set password'}
