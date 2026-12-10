@@ -143,12 +143,16 @@ describe('Project members (e2e)', () => {
       .expect(404);
   });
 
-  it('an unknown or inactive user returns 422 and nobody is added', async () => {
+  it('an unknown or inactive user returns 400 VALIDATION_FAILED and nobody is added', async () => {
     for (const bad of [ids.gone, '999999999']) {
       const res = await call('manager', 'post', `/${key}/members`).send({
         userIds: [ids.outsider, bad],
       });
-      expect(res.status).toBe(422);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        field: 'userIds',
+      });
     }
     const rows = await db().query(
       `SELECT 1 FROM project_members m JOIN projects p ON p.id = m.project_id
@@ -275,7 +279,7 @@ describe('Project members (e2e)', () => {
   });
 
   // Contract: a body that is not a list of user ids is 400 VALIDATION_FAILED
-  // (SRS 5.3). 422 is only for ids that are well formed but unknown or inactive.
+  // (SRS 5.3). An unknown or inactive user in userIds is the same 400.
   it.each([
     ['no body', {}],
     ['not an array', { userIds: '5' }],

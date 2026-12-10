@@ -241,11 +241,14 @@ describe('ProjectsService members (FR-PRJ-03, BR-06)', () => {
     expect(insert?.sql).toContain('MEMBER_ADDED');
   });
 
-  it('add: unknown or inactive user gives 422 and adds nobody', async () => {
+  it('add: unknown or inactive user gives 400 VALIDATION_FAILED and adds nobody', async () => {
     const { service, calls } = makeTx({ activeIds: ['5'] });
     await expect(
       service.addMembers(project, { userIds: ['5', '99'] }, pm),
-    ).rejects.toMatchObject({ status: 422, response: { field: 'userIds' } });
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'VALIDATION_FAILED', field: 'userIds' },
+    });
     expect(calls.some((c) => c.sql.includes('INSERT INTO'))).toBe(false);
   });
 

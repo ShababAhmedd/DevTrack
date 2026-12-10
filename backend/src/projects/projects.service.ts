@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -180,7 +181,8 @@ export class ProjectsService {
 
   // FR-PRJ-03: adding an existing member is not an error and makes no second row,
   // even if that member has since been deactivated (re-adding changes nothing).
-  // Unknown users, and inactive users who are not yet members: 422, nobody added.
+  // Unknown users, and inactive users who are not yet members: 400 VALIDATION_FAILED
+  // naming userIds (the same status as a badly formed id), nobody added.
   async addMembers(
     project: ProjectAccess,
     dto: AddMembersDto,
@@ -203,8 +205,8 @@ export class ProjectsService {
       const ok = new Set(found.map((r) => r.id));
       const bad = ids.filter((id) => !ok.has(id));
       if (bad.length > 0) {
-        throw new UnprocessableEntityException({
-          statusCode: 422,
+        throw new BadRequestException({
+          statusCode: 400,
           code: 'VALIDATION_FAILED',
           field: 'userIds',
           message: [`Unknown or inactive users: ${bad.join(', ')}`],
