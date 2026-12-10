@@ -74,6 +74,12 @@ const RULES: Record<string, Rule> = {
     allowed: ROLES,
     path: () => `/api/v1/projects/${projectKey}`,
   },
+  // AGL-11.3, FR-PRJ-03: every member lists members.
+  'GET /api/v1/projects/:key/members': {
+    tc: '15',
+    allowed: ROLES,
+    path: () => `/api/v1/projects/${projectKey}/members`,
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
@@ -82,6 +88,8 @@ const TESTED_ELSEWHERE = [
   'POST /api/v1/auth/login', // auth-login, auth-lockout, auth-rate-limit
   'POST /api/v1/auth/refresh', // auth-session
   'POST /api/v1/auth/logout', // auth-session
+  'POST /api/v1/projects/:key/members', // projects-members
+  'DELETE /api/v1/projects/:key/members/:userId', // projects-members
   'GET /api/v1/access-check/any', // auth-roles
   'GET /api/v1/access-check/manager', // auth-roles
   'GET /api/v1/access-check/admin', // auth-roles
