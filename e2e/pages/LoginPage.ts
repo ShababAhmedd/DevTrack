@@ -16,7 +16,7 @@ export class LoginPage {
       name: 'Sign in to DevTrack',
     });
     this.email = page.getByLabel('Email');
-    this.password = page.getByLabel('Password');
+    this.password = page.getByLabel('Password', { exact: true }); // not "Show password"
     this.submit = page.getByRole('button', { name: 'Sign in', exact: true });
     this.serverError = page.getByRole('alert');
   }
