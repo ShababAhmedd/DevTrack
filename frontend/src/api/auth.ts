@@ -1,6 +1,7 @@
 // Login, refresh and logout API calls (FR-AUTH-01, FR-AUTH-03).
 // Backend: POST /api/v1/auth/login, /api/v1/auth/refresh, /api/v1/auth/logout.
 
+import { announceSignOut } from '../auth/signout-sync.ts';
 import { apiPath } from './paths.ts';
 import { setAccessToken } from './token.ts';
 
@@ -126,7 +127,7 @@ async function doRefresh(): Promise<RefreshResult> {
 
 // Ends the session: the server revokes the refresh token and clears the cookie.
 // The app forgets the access token even if the server cannot be reached, so the
-// user is always signed out on this device.
+// user is always signed out on this device, and the other open tabs are told.
 export async function logout(): Promise<void> {
   try {
     await fetch(apiPath('/auth/logout'), {
@@ -137,4 +138,5 @@ export async function logout(): Promise<void> {
     // network down: still sign out here
   }
   setAccessToken(null);
+  announceSignOut();
 }

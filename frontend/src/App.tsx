@@ -1,10 +1,11 @@
 import { Route, Routes } from 'react-router';
-import { MENU } from './auth/roles.ts';
+import { ALL_ROLES, MENU } from './auth/roles.ts';
 import NavBar from './components/NavBar.tsx';
 import PasswordChangeGate, {
   SET_PASSWORD_PATH,
 } from './components/PasswordChangeGate.tsx';
 import RequireRole from './components/RequireRole.tsx';
+import SessionCheck from './components/SessionCheck.tsx';
 import ComingSoonPage from './pages/ComingSoonPage.tsx';
 import HomePage from './pages/HomePage.tsx';
 import LoginPage from './pages/LoginPage.tsx';
@@ -21,10 +22,19 @@ const PAGES: Record<string, () => React.JSX.Element> = {
 function App() {
   return (
     <>
+      <SessionCheck />
       <NavBar />
       <PasswordChangeGate>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          {/* Home needs sign-in too: a signed-out visitor goes to /login */}
+          <Route
+            path="/"
+            element={
+              <RequireRole roles={ALL_ROLES}>
+                <HomePage />
+              </RequireRole>
+            }
+          />
           <Route path="/login" element={<LoginPage />} />
           <Route path={SET_PASSWORD_PATH} element={<SetPasswordPage />} />
           <Route path="/no-access" element={<NoAccessPage />} />
