@@ -88,6 +88,14 @@ const RULES: Record<string, Rule> = {
     allowed: ROLES,
     path: () => `/api/v1/projects/${projectKey}/members`,
   },
+  // AGL-12, FR-PRJ-03: the "add member" picker. Like adding itself, only the
+  // project's manager or an admin; the member of the same project gets 403
+  // from the service, not from the role guard.
+  'GET /api/v1/projects/:key/member-candidates': {
+    tc: '21',
+    allowed: ['admin', 'manager'],
+    path: () => `/api/v1/projects/${projectKey}/member-candidates`,
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
