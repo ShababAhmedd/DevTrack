@@ -849,6 +849,28 @@ svg {
   max-width: 440px;
 }
 
+/* Sign-in and set-password forms sit in the upper part of the page (1 part of
+   space above, 2 below), like most sign-in pages */
+.app-content:has(.login-page) {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content:has(.login-page)::before,
+.app-content:has(.login-page)::after {
+  content: '';
+  flex: 1;
+}
+
+.app-content:has(.login-page)::after {
+  flex: 2;
+}
+
+.app-content:has(.login-page) .login-page {
+  width: 100%;
+  margin: 0 auto;
+}
+
 .muted {
   color: var(--muted);
 }

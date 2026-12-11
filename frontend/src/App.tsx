@@ -30,15 +30,8 @@ function App() {
       <div className="app-content">
         <PasswordChangeGate>
           <Routes>
-            {/* Home needs sign-in too: a signed-out visitor goes to /login */}
-            <Route
-              path="/"
-              element={
-                <RequireRole roles={ALL_ROLES}>
-                  <HomePage />
-                </RequireRole>
-              }
-            />
+            {/* Home is public: signed-out visitors see it with a Sign in link */}
+            <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path={SET_PASSWORD_PATH} element={<SetPasswordPage />} />
             <Route path="/no-access" element={<NoAccessPage />} />
