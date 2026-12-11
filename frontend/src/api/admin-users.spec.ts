@@ -38,9 +38,11 @@ describe('listUsers', () => {
     await listUsers({ page: 2, size: 25 });
     await listUsers({ q: '  karim ', page: 1, size: 25 });
 
-    expect(fetchMock.mock.calls[0][0]).toBe('/admin/users?page=2&size=25');
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/v1/admin/users?page=2&size=25',
+    );
     expect(fetchMock.mock.calls[1][0]).toBe(
-      '/admin/users?page=1&size=25&q=karim',
+      '/api/v1/admin/users?page=1&size=25&q=karim',
     );
   });
 });
@@ -57,7 +59,7 @@ describe('createUser', () => {
     });
 
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(path).toBe('/admin/users');
+    expect(path).toBe('/api/v1/admin/users');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({
       fullName: 'New Person',
@@ -91,7 +93,7 @@ describe('updateUser', () => {
     await updateUser('4', { isActive: false });
 
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(path).toBe('/admin/users/4');
+    expect(path).toBe('/api/v1/admin/users/4');
     expect(init.method).toBe('PATCH');
     expect(JSON.parse(init.body as string)).toEqual({ isActive: false });
   });

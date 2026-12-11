@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import { login, LoginError } from '../api/auth.ts';
 import { returnPath } from '../auth/redirect.ts';
 import { useSession } from '../auth/useSession.ts';
+import PasswordInput from '../components/PasswordInput.tsx';
 
 interface FieldErrors {
   email?: string;
@@ -103,9 +104,8 @@ function LoginPage() {
         )}
 
         <label htmlFor="password">Password</label>
-        <input
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
           value={password}
           onChange={(e) => {

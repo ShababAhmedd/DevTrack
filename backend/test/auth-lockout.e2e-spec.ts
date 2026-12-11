@@ -18,7 +18,7 @@ async function startApp(): Promise<INestApplication<App>> {
 
 function login(app: INestApplication<App>, email: string, password: string) {
   return request(app.getHttpServer())
-    .post('/auth/login')
+    .post('/api/v1/auth/login')
     .send({ email, password });
 }
 

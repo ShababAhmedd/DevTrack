@@ -48,7 +48,7 @@ describe('apiFetch', () => {
     const res = await apiFetch('/projects');
 
     expect(res.status).toBe(200);
-    expect(fetchMock.mock.calls[1][0]).toBe('/auth/refresh');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/refresh');
     expect(authHeader(2)).toBe('Bearer new-token');
     expect(assign).not.toHaveBeenCalled();
   });
@@ -94,7 +94,7 @@ describe('apiFetch', () => {
   it('runs only one refresh when two calls get 401 at the same time', async () => {
     setAccessToken('old-token');
     fetchMock.mockImplementation((path: string, init: RequestInit) => {
-      if (path === '/auth/refresh') {
+      if (path === '/api/v1/auth/refresh') {
         return Promise.resolve(reply(200, { accessToken: 'new-token' }));
       }
       const auth = new Headers(init.headers).get('Authorization');
@@ -105,7 +105,7 @@ describe('apiFetch', () => {
 
     expect([a.status, b.status]).toEqual([200, 200]);
     const refreshCalls = fetchMock.mock.calls.filter(
-      ([path]) => path === '/auth/refresh',
+      ([path]) => path === '/api/v1/auth/refresh',
     );
     expect(refreshCalls).toHaveLength(1);
   });
