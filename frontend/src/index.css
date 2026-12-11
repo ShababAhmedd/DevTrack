@@ -1316,3 +1316,74 @@ svg {
 .chip-remove:hover:not(:disabled) {
   background-color: rgba(var(--accent-rgb), 0.25);
 }
+
+/* Long names must not break the layout (AGL-12): a name with no spaces wraps
+   anywhere instead of pushing the page wider. */
+.project-link,
+.project-detail h1,
+.project-about p,
+.person {
+  overflow-wrap: anywhere;
+}
+
+.project-detail .page-header > div:first-child,
+.projects-page .page-header > div:first-child {
+  min-width: 0;
+}
+
+/* Buttons stay whole and wrap below the title on narrow screens. */
+.project-detail .page-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.header-actions {
+  flex: none;
+}
+
+.projects-page .table td:nth-child(2),
+.projects-page .table td:nth-child(3),
+.projects-page .table td:nth-child(4) {
+  white-space: nowrap; /* key, dates and status stay on one line */
+}
+
+.projects-page .table td:first-child {
+  min-width: 220px;
+  max-width: 480px;
+}
+
+.details-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Edit and Archive stay at the right of the title, whatever its length: the
+   title block shrinks and wraps, the buttons never move below it. */
+.project-detail .page-header {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.project-detail .page-header > div:first-child {
+  flex: 1 1 0;
+}
+
+.header-actions {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Long names inside dialogs and messages (AGL-12): they wrap instead of running
+   out of the box and widening the page, and a tall dialog scrolls inside itself. */
+.dialog {
+  max-height: calc(100vh - 32px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.notice,
+.form-error,
+.field-error {
+  overflow-wrap: anywhere;
+}
