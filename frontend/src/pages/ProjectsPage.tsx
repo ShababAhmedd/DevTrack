@@ -146,7 +146,7 @@ function ProjectsPage() {
                       {project.isArchived ? 'Archived' : 'Active'}
                     </span>
                   </td>
-                  <td className="actions">
+                  <td className="details-cell">
                     <Link
                       to={`/projects/${encodeURIComponent(project.key)}`}
                       className="button button-small"
