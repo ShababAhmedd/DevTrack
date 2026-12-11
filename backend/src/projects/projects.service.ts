@@ -12,6 +12,7 @@ import { DatabaseService } from '../database/database.service.js';
 import type { AddMembersDto } from './dto/add-members.dto.js';
 import type { CreateProjectDto } from './dto/create-project.dto.js';
 import type { UpdateProjectDto } from './dto/update-project.dto.js';
+import type { ListCandidatesDto } from './dto/list-candidates.dto.js';
 import type { ListProjectsDto } from './dto/list-projects.dto.js';
 import {
   assertManagerOrAdmin,
@@ -267,6 +268,41 @@ export class ProjectsService {
       email: r.email,
       role: r.role,
       addedAt: r.added_at,
+    }));
+  }
+
+  // AGL-12: users a manager can still add. Active users who are not members yet,
+  // matched on part of the name or email (case-insensitive), at most 20, by name.
+  // Manager or admin only, like adding itself. Never returns password data.
+  async listCandidates(
+    project: ProjectAccess,
+    query: ListCandidatesDto,
+    actor: AuthUser,
+  ) {
+    assertManagerOrAdmin(project, actor);
+    const q = query.q?.trim() ?? '';
+    // Escape LIKE wildcards so "%" and "_" are searched as text.
+    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const rows = await this.db.query<{
+      id: string;
+      full_name: string;
+      email: string;
+      role: string;
+    }>(
+      `SELECT u.id, u.full_name, u.email, u.role FROM users u
+        WHERE u.is_active
+          AND NOT EXISTS (SELECT 1 FROM project_members m
+                           WHERE m.project_id = $1 AND m.user_id = u.id)
+          AND (u.full_name ILIKE $2 OR u.email ILIKE $2)
+        ORDER BY lower(u.full_name), u.id
+        LIMIT 20`,
+      [project.id, pattern],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.full_name,
+      email: r.email,
+      role: r.role,
     }));
   }
 

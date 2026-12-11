@@ -566,3 +566,51 @@ describe('UpdateProjectDto', () => {
     expect(await errorsOf({ isArchived: 'yes' })).toContain('isArchived');
   });
 });
+
+describe('ProjectsService.listCandidates (AGL-12)', () => {
+  const project = {
+    id: '1',
+    key: 'ECOM',
+    managerId: '7',
+    isArchived: false,
+  };
+  const make = (rows: object[] = []) => {
+    const query = vi.fn().mockResolvedValue(rows);
+    const service = new ProjectsService({
+      query,
+    } as unknown as DatabaseService);
+    return { service, query };
+  };
+
+  it('manager gets active non-members, mapped to name and email', async () => {
+    const { service, query } = make([
+      { id: '4', full_name: 'Ayesha', email: 'a@x.com', role: 'TEAM_MEMBER' },
+    ]);
+    const found = await service.listCandidates(project, { q: ' aye ' }, pm);
+    expect(found).toEqual([
+      { id: '4', name: 'Ayesha', email: 'a@x.com', role: 'TEAM_MEMBER' },
+    ]);
+    expect(query.mock.calls[0][1]).toEqual(['1', '%aye%']);
+  });
+
+  it('escapes LIKE wildcards in the search text', async () => {
+    const { service, query } = make();
+    await service.listCandidates(project, { q: '50%_' }, pm);
+    expect(query.mock.calls[0][1]).toEqual(['1', '%50\\%\\_%']);
+  });
+
+  it('admin who is not the manager can search', async () => {
+    const { service } = make();
+    await expect(
+      service.listCandidates(project, {}, { id: '1', role: 'ADMIN' }),
+    ).resolves.toEqual([]);
+  });
+
+  it('another member gets 403 and nothing is read', async () => {
+    const { service, query } = make();
+    await expect(
+      service.listCandidates(project, {}, member),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
+  });
+});
