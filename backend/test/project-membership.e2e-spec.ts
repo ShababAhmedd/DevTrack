@@ -206,9 +206,10 @@ describe('Project membership and ID tampering (e2e)', () => {
   // Removes this file's projects and users. Uses the owner login, because the
   // app user may not delete activity rows (BR-12) and member changes write some.
   async function removeTestData() {
-    const projects = `(SELECT id FROM projects WHERE name LIKE '${PREFIX}%')`;
-    const issues = `(SELECT id FROM issues WHERE project_id IN ${projects})`;
+    // Found by manager, not by name: test 02 renames project A.
     const users = `(SELECT id FROM users WHERE email LIKE '${PREFIX}%')`;
+    const projects = `(SELECT id FROM projects WHERE manager_id IN ${users})`;
+    const issues = `(SELECT id FROM issues WHERE project_id IN ${projects})`;
     const steps = [
       `DELETE FROM comments WHERE issue_id IN ${issues}`,
       `DELETE FROM issue_links WHERE bug_id IN ${issues} OR story_id IN ${issues}`,
@@ -218,7 +219,8 @@ describe('Project membership and ID tampering (e2e)', () => {
       `DELETE FROM sprints WHERE project_id IN ${projects}`,
       `DELETE FROM issues WHERE project_id IN ${projects}`,
       `DELETE FROM project_members WHERE project_id IN ${projects}`,
-      `DELETE FROM projects WHERE name LIKE '${PREFIX}%'`,
+      `DELETE FROM project_members WHERE user_id IN ${users}`,
+      `DELETE FROM projects WHERE manager_id IN ${users}`,
       `DELETE FROM refresh_tokens WHERE user_id IN ${users}`,
       `DELETE FROM sessions WHERE user_id IN ${users}`,
       `DELETE FROM users WHERE email LIKE '${PREFIX}%'`,
