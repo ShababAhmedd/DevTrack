@@ -102,7 +102,7 @@ async function takeNextNumber(
 ): Promise<{ key: string; number: number }> {
   const rows = await query<{ key: string; number: number }>(
     `UPDATE projects SET next_issue_number = next_issue_number + 1
-      WHERE id = $1
+      WHERE id = $1 AND NOT is_archived
       RETURNING key, next_issue_number - 1 AS number`,
     [projectId],
   );
