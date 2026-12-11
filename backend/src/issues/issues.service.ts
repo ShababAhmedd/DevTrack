@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import {
   recordActivity,
@@ -107,6 +111,18 @@ async function takeNextNumber(
     [projectId],
   );
   if (rows.length === 0) {
+    // Nothing was updated: the project is archived (read-only, BR-15) or missing.
+    const found = await query<{ is_archived: boolean }>(
+      'SELECT is_archived FROM projects WHERE id = $1',
+      [projectId],
+    );
+    if (found.length > 0) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'PROJECT_ARCHIVED',
+        message: 'This project is archived and read-only.',
+      });
+    }
     throw new NotFoundException({
       statusCode: 404,
       code: 'NOT_FOUND',

@@ -338,4 +338,50 @@ describe('Issue keys and activity log (e2e)', () => {
       ).toEqual(before);
     },
   );
+
+  // BR-15, FR-PRJ-02: an archived project is read-only, so it gets no new issue
+  // (409 PROJECT_ARCHIVED), and a missing project is 404. Neither uses a number.
+  // KEYARCH is kept like KEYTEST; it never gets an issue or an activity.
+  it('TC-AGL-13.1-08: no issue in an archived project (409) or a missing one (404)', async () => {
+    await db.query(
+      `INSERT INTO projects (key, name, start_date, end_date, manager_id, is_archived)
+       VALUES ('KEYARCH', 'Archived issue keys test', '2026-11-02', '2027-01-22', $1, TRUE)
+       ON CONFLICT DO NOTHING`,
+      [rahimId],
+    );
+    const [archived] = await db.query<{ id: string; n: number }>(
+      `SELECT id, next_issue_number AS n FROM projects WHERE key = 'KEYARCH'`,
+    );
+
+    await expect(
+      issues.create(archived.id, { type: 'TASK', title: 'Too late' }, rahimId),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: expect.objectContaining({ code: 'PROJECT_ARCHIVED' }),
+    });
+    await expect(
+      issues.create('999999999', { type: 'TASK', title: 'Nowhere' }, rahimId),
+    ).rejects.toMatchObject({
+      status: 404,
+      response: expect.objectContaining({ code: 'NOT_FOUND' }),
+    });
+
+    const [after] = await db.query<{ n: number }>(
+      'SELECT next_issue_number AS n FROM projects WHERE id = $1',
+      [archived.id],
+    );
+    expect(after.n).toBe(archived.n);
+    expect(
+      await db.query(
+        'SELECT count(*)::int AS c FROM issues WHERE project_id = $1',
+        [archived.id],
+      ),
+    ).toEqual([{ c: 0 }]);
+    expect(
+      await db.query(
+        'SELECT count(*)::int AS c FROM activities WHERE project_id = $1',
+        [archived.id],
+      ),
+    ).toEqual([{ c: 0 }]);
+  });
 });
