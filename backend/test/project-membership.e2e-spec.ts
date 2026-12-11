@@ -124,6 +124,8 @@ const RULES: Rule[] = [
     route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
     body: () => ({ issueId: ids.issueA }),
   },
+  // AGL-12: the user picker of the "Add members" dialog.
+  { tc: '16', route: `GET ${API}/projects/:key/member-candidates` },
   { tc: '15', route: `DELETE ${API}/projects/:key/members/:userId` },
 ];
 
