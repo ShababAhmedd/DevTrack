@@ -1,9 +1,9 @@
-import { ArrowLeft, CircleCheck, Compass, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, CircleCheck, Compass, Pencil, Archive } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { getProject, ProjectsError, type Project } from '../api/projects.ts';
 import { useSession } from '../auth/useSession.ts';
-import DeleteProjectDialog from '../components/DeleteProjectDialog.tsx';
+import ArchiveProjectDialog from '../components/ArchiveProjectDialog.tsx';
 import MembersSection from '../components/MembersSection.tsx';
 import ProjectFormDialog from '../components/ProjectFormDialog.tsx';
 import { canManageMembers, formatDate } from '../projects/rules.ts';
@@ -20,7 +20,7 @@ type Loaded =
 function ProjectDetail({ projectKey: key }: { projectKey: string }) {
   const { userId, role } = useSession();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'archive' | null>(null);
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -79,7 +79,7 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
   }
 
   const { project } = loaded;
-  // Edit and delete follow the member rule: the manager or an admin, and never
+  // Edit and archive follow the member rule: the manager or an admin, and never
   // on an archived project (BR-15). The server checks again (403, 409).
   const canManage = canManageMembers(project, userId, role);
 
@@ -132,11 +132,11 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
               className="button button-danger"
               onClick={() => {
                 setNotice('');
-                setDialog('delete');
+                setDialog('archive');
               }}
             >
-              <Trash2 size={14} aria-hidden="true" />
-              Delete
+              <Archive size={14} aria-hidden="true" />
+              Archive
             </button>
           </div>
         )}
@@ -186,11 +186,11 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
           onSaved={saved}
         />
       )}
-      {dialog === 'delete' && (
-        <DeleteProjectDialog
+      {dialog === 'archive' && (
+        <ArchiveProjectDialog
           project={project}
           onClose={() => setDialog(null)}
-          onDeleted={saved}
+          onArchived={saved}
         />
       )}
     </main>

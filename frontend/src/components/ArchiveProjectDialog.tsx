@@ -9,13 +9,13 @@ import Dialog from './Dialog.tsx';
 interface Props {
   project: Project;
   onClose: () => void;
-  onDeleted: (project: Project, message: string) => void;
+  onArchived: (project: Project, message: string) => void;
 }
 
-// Confirmation before a project is deleted (AGL-12). The server never erases a
-// project: "delete" archives it (BR-15). It stays visible as read-only history
-// and cannot be reopened, so the text says exactly that before the user agrees.
-function DeleteProjectDialog({ project, onClose, onDeleted }: Props) {
+// Confirmation before a project is archived (AGL-12, FR-PRJ-02, BR-15). The
+// project is not erased: it stays in the list as "Archived", read-only, and the
+// API has no way to reopen it. The text says exactly that before the user agrees.
+function ArchiveProjectDialog({ project, onClose, onArchived }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -24,7 +24,7 @@ function DeleteProjectDialog({ project, onClose, onDeleted }: Props) {
     setError('');
     try {
       const saved = await archiveProject(project.key);
-      onDeleted(saved, `${project.name} was deleted (archived).`);
+      onArchived(saved, `${project.name} was archived.`);
     } catch (e) {
       setError(
         e instanceof ProjectsError
@@ -36,16 +36,16 @@ function DeleteProjectDialog({ project, onClose, onDeleted }: Props) {
   }
 
   return (
-    <Dialog title="Delete project?" busy={saving} onClose={onClose}>
+    <Dialog title="Archive project?" busy={saving} onClose={onClose}>
       {error && (
         <p className="form-error" role="alert">
           {error}
         </p>
       )}
       <p>
-        Delete <strong>{project.name}</strong> ({project.key})? It becomes
-        archived and read-only: nobody can add or change issues, sprints or
-        members. This cannot be undone.
+        Archive <strong>{project.name}</strong> ({project.key})? It stays in the
+        project list as archived and becomes read-only: nobody can add or change
+        issues, sprints or members. This cannot be undone.
       </p>
       <div className="dialog-actions">
         <button
@@ -62,11 +62,11 @@ function DeleteProjectDialog({ project, onClose, onDeleted }: Props) {
           onClick={() => void confirm()}
           disabled={saving}
         >
-          {saving ? 'Deleting...' : 'Delete project'}
+          {saving ? 'Archiving...' : 'Archive project'}
         </button>
       </div>
     </Dialog>
   );
 }
 
-export default DeleteProjectDialog;
+export default ArchiveProjectDialog;

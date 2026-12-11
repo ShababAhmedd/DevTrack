@@ -219,7 +219,7 @@ export async function updateProject(
   return (await res.json()) as Project;
 }
 
-// "Delete" a project: the server has no hard delete, it archives (BR-15). The
+// Archive a project (FR-PRJ-02, BR-15): the server never erases one. The
 // project and its issues stay as read-only history and there is no way back
 // through the API.
 export function archiveProject(key: string): Promise<Project> {
