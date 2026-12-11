@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { loginAs, SEED_USERS } from './utils/auth.js';
-import { testDb } from './utils/db.js';
+import { createAdminDb, testDb, type AdminDb } from './utils/db.js';
 import { createTestApp } from './utils/test-app.js';
 
 // AGL-34.4: whose project (BR-03) and ID tampering (NFR-SEC-04).
@@ -13,11 +13,13 @@ import { createTestApp } from './utils/test-app.js';
 // NFR-SEC-04: putting another project's id in a URL or body is refused and
 // changes nothing.
 //
-// TODO(AGL-11): the paths in RULES are a guess from the SRS. When AGL-11 is on
-// master, make each path match the real route. A row whose route is not in
-// the app yet is skipped, so it can never pass by accident (a missing route
-// also answers 404).
+// The project and member rows use the real AGL-11 routes (projects by key).
+// The issue, comment and sprint rows are a guess from the SRS: those routes
+// come with AGL-14 and later. A row whose route is not in the app yet is
+// skipped, so it can never pass by accident (a missing route also answers 404).
+// TODO(AGL-14): when a guessed route is built, make its path match the real one.
 
+const API = '/api/v1';
 const PREFIX = 'membership-';
 const emailOf = (name: string) => `${PREFIX}${name}@devtrack.test`;
 
@@ -33,104 +35,114 @@ type UserName = keyof typeof USERS;
 // The people outside project A. Both must get 404 on all of A.
 const OUTSIDERS = ['managerB', 'memberB'] as const;
 
-// An id that no row has.
+// An id and a project key that no row has.
 const UNKNOWN_ID = '999999999999';
+const UNKNOWN_KEY = 'ZZNOSUCH';
 
-// Test data ids, filled in beforeAll.
+// Test data, filled in beforeAll.
 const ids = {
   users: {} as Record<UserName, string>,
   projectA: '',
   projectB: '',
+  keyA: '',
+  keyB: '',
   issueA: '',
   issueB: '',
   sprintA: '',
   sprintB: '',
 };
 
-// The ids that go into a path. "unknown" puts UNKNOWN_ID everywhere.
-type Ids = { project: string; issue: string; sprint: string };
+// The values that go into a path. "unknown" puts ids that do not exist everywhere.
+type Ids = { key: string; issue: string; sprint: string; user: string };
 const idsOfA = (): Ids => ({
-  project: ids.projectA,
+  key: ids.keyA,
   issue: ids.issueA,
   sprint: ids.sprintA,
+  user: ids.users.memberA,
 });
 const unknownIds = (): Ids => ({
-  project: UNKNOWN_ID,
+  key: UNKNOWN_KEY,
   issue: UNKNOWN_ID,
   sprint: UNKNOWN_ID,
+  user: UNKNOWN_ID,
 });
 
 interface Rule {
   tc: string;
-  route: string; // "METHOD /path" exactly as Nest lists it
+  route: string; // "METHOD /path" exactly as Express lists it
   body?: () => object;
 }
 
-// One row per project-scoped endpoint. The route keeps the Nest ":param"
-// names, so it can be matched with the app's own route list.
+// One row per project-scoped endpoint. The route keeps the ":param" names,
+// so it can be matched with the app's own route list.
+// The DELETE row is last: when the manager runs it, memberA leaves project A.
 const RULES: Rule[] = [
-  { tc: '01', route: 'GET /projects/:projectId' },
+  { tc: '01', route: `GET ${API}/projects/:key` },
   {
     tc: '02',
-    route: 'PATCH /projects/:projectId',
+    route: `PATCH ${API}/projects/:key`,
     body: () => ({ name: 'Changed by an outsider' }),
   },
-  { tc: '03', route: 'GET /projects/:projectId/members' },
+  { tc: '03', route: `GET ${API}/projects/:key/members` },
   {
     tc: '04',
-    route: 'POST /projects/:projectId/members',
-    body: () => ({ userId: ids.users.memberB }),
+    route: `POST ${API}/projects/:key/members`,
+    // memberA is already in A, so the manager's call adds nobody new.
+    body: () => ({ userIds: [ids.users.memberA] }),
   },
-  { tc: '05', route: 'GET /projects/:projectId/issues' },
+  { tc: '05', route: `GET ${API}/projects/:key/issues` },
   {
     tc: '06',
-    route: 'POST /projects/:projectId/issues',
+    route: `POST ${API}/projects/:key/issues`,
     body: () => ({ type: 'TASK', title: 'Made by an outsider' }),
   },
-  { tc: '07', route: 'GET /projects/:projectId/issues/:issueId' },
+  { tc: '07', route: `GET ${API}/projects/:key/issues/:issueId` },
   {
     tc: '08',
-    route: 'PATCH /projects/:projectId/issues/:issueId',
+    route: `PATCH ${API}/projects/:key/issues/:issueId`,
     body: () => ({ title: 'Changed by an outsider' }),
   },
-  { tc: '09', route: 'GET /projects/:projectId/issues/:issueId/comments' },
+  { tc: '09', route: `GET ${API}/projects/:key/issues/:issueId/comments` },
   {
     tc: '10',
-    route: 'POST /projects/:projectId/issues/:issueId/comments',
+    route: `POST ${API}/projects/:key/issues/:issueId/comments`,
     body: () => ({ body: 'Written by an outsider' }),
   },
-  { tc: '11', route: 'GET /projects/:projectId/sprints' },
+  { tc: '11', route: `GET ${API}/projects/:key/sprints` },
   {
     tc: '12',
-    route: 'POST /projects/:projectId/sprints',
+    route: `POST ${API}/projects/:key/sprints`,
     body: () => ({ name: 'Outsider sprint', startDate: '2027-01-04' }),
   },
   {
     tc: '13',
-    route: 'PATCH /projects/:projectId/sprints/:sprintId',
+    route: `PATCH ${API}/projects/:key/sprints/:sprintId`,
     body: () => ({ goal: 'Changed by an outsider' }),
   },
   {
     tc: '14',
-    route: 'POST /projects/:projectId/sprints/:sprintId/issues',
+    route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
     body: () => ({ issueId: ids.issueA }),
   },
+  { tc: '15', route: `DELETE ${API}/projects/:key/members/:userId` },
 ];
 
 // A route is "project-scoped" if it has one of these in its path.
 // The guard test (TC-30) makes every such route have a row in RULES.
 const SCOPED = /\/projects\/|\/issues\b|\/sprints\b|\/comments\b/;
 
-// Puts the ids into a route path: ":projectId" -> "12", and so on.
+// Puts the values into a route path: ":key" -> "MABCDEF", and so on.
 function fill(path: string, to: Ids): string {
   return path
-    .replace(':projectId', to.project)
+    .replace(':key', to.key)
     .replace(':issueId', to.issue)
-    .replace(':sprintId', to.sprint);
+    .replace(':sprintId', to.sprint)
+    .replace(':userId', to.user);
 }
 
 describe('Project membership and ID tampering (e2e)', () => {
   let app: INestApplication<App>;
+  let admin: AdminDb;
   const tokens = {} as Record<UserName, string>;
   let routes: string[] = [];
 
@@ -191,42 +203,32 @@ describe('Project membership and ID tampering (e2e)', () => {
     };
   }
 
-  // Removes this file's projects and users. Rows in "activities" can never be
-  // deleted (the app role has no DELETE on it), so a project or user that has
-  // activities is kept and only archived. Each run makes new projects anyway.
+  // Removes this file's projects and users. Uses the owner login, because the
+  // app user may not delete activity rows (BR-12) and member changes write some.
   async function removeTestData() {
     const projects = `(SELECT id FROM projects WHERE name LIKE '${PREFIX}%')`;
     const issues = `(SELECT id FROM issues WHERE project_id IN ${projects})`;
+    const users = `(SELECT id FROM users WHERE email LIKE '${PREFIX}%')`;
     const steps = [
       `DELETE FROM comments WHERE issue_id IN ${issues}`,
       `DELETE FROM issue_links WHERE bug_id IN ${issues} OR story_id IN ${issues}`,
       `DELETE FROM bug_details WHERE issue_id IN ${issues}`,
       `DELETE FROM sprint_issues WHERE issue_id IN ${issues}`,
+      `DELETE FROM activities WHERE project_id IN ${projects}`,
       `DELETE FROM sprints WHERE project_id IN ${projects}`,
       `DELETE FROM issues WHERE project_id IN ${projects}`,
       `DELETE FROM project_members WHERE project_id IN ${projects}`,
+      `DELETE FROM projects WHERE name LIKE '${PREFIX}%'`,
+      `DELETE FROM refresh_tokens WHERE user_id IN ${users}`,
+      `DELETE FROM sessions WHERE user_id IN ${users}`,
+      `DELETE FROM users WHERE email LIKE '${PREFIX}%'`,
     ];
     for (const sql of steps) {
-      await db().query(sql);
-    }
-    try {
-      await db().query(`DELETE FROM projects WHERE name LIKE '${PREFIX}%'`);
-    } catch {
-      await db().query(
-        `UPDATE projects SET is_archived = TRUE WHERE name LIKE '${PREFIX}%'`,
-      );
-    }
-    const users = `(SELECT id FROM users WHERE email LIKE '${PREFIX}%')`;
-    await db().query(`DELETE FROM refresh_tokens WHERE user_id IN ${users}`);
-    await db().query(`DELETE FROM sessions WHERE user_id IN ${users}`);
-    try {
-      await db().query(`DELETE FROM users WHERE email LIKE '${PREFIX}%'`);
-    } catch {
-      // Kept because of activities; beforeAll reuses them.
+      await admin.query(sql);
     }
   }
 
-  // A new random key per run, so a kept (archived) project never clashes.
+  // A random key per run (BR-14: 2 to 10 letters).
   const newKey = () =>
     'M' +
     Array.from({ length: 6 }, () =>
@@ -234,13 +236,13 @@ describe('Project membership and ID tampering (e2e)', () => {
     ).join('');
 
   async function makeProject(name: string, manager: UserName) {
-    const rows = await db().query<{ id: string }>(
+    const rows = await db().query<{ id: string; key: string }>(
       `INSERT INTO projects (key, name, start_date, end_date, manager_id)
        VALUES ($1, $2, DATE '2027-01-04', DATE '2027-06-30', $3)
-       RETURNING id`,
+       RETURNING id, key`,
       [newKey(), `${PREFIX}${name}`, ids.users[manager]],
     );
-    return rows[0].id;
+    return rows[0];
   }
 
   async function addMembers(projectId: string, users: UserName[]) {
@@ -278,27 +280,28 @@ describe('Project membership and ID tampering (e2e)', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
+    admin = createAdminDb();
     routes = appRoutes();
     await removeTestData(); // left over if an earlier run was stopped
 
     // Same password as the seed users, no password change at first login.
-    // ON CONFLICT: a user kept by an earlier run is reused.
     for (const name of Object.keys(USERS) as UserName[]) {
       const rows = await db().query<{ id: string }>(
         `INSERT INTO users (full_name, email, role, password_hash, must_reset_pw)
          SELECT $1, $2, $3::system_role, password_hash, FALSE
            FROM users WHERE email = $4
-         ON CONFLICT (email) DO UPDATE
-           SET role = EXCLUDED.role, is_active = TRUE, must_reset_pw = FALSE,
-               password_hash = EXCLUDED.password_hash
          RETURNING id`,
         [`Membership ${name}`, emailOf(name), USERS[name], SEED_USERS.admin],
       );
       ids.users[name] = rows[0].id;
     }
 
-    ids.projectA = await makeProject('A', 'managerA');
-    ids.projectB = await makeProject('B', 'managerB');
+    const a = await makeProject('A', 'managerA');
+    const b = await makeProject('B', 'managerB');
+    ids.projectA = a.id;
+    ids.keyA = a.key;
+    ids.projectB = b.id;
+    ids.keyB = b.key;
     await addMembers(ids.projectA, ['managerA', 'memberA']);
     await addMembers(ids.projectB, ['managerB', 'memberB']);
     ids.issueA = await makeIssue(ids.projectA, 'managerA');
@@ -313,10 +316,9 @@ describe('Project membership and ID tampering (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (app) {
-      await removeTestData();
-      await app.close();
-    }
+    if (admin) await removeTestData();
+    if (app) await app.close();
+    await admin?.end();
   });
 
   // ---- BR-03: an outsider gets 404 on all of project A ----
@@ -328,7 +330,7 @@ describe('Project membership and ID tampering (e2e)', () => {
   test.for(OUTSIDER_CALLS)(
     'TC-AGL-34.4-%s: %s as %s (not in the project) is 404 and changes nothing',
     async ([, route, caller, rule], ctx) => {
-      ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-11)');
+      ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-14)');
       const path = route.split(' ')[1];
 
       const before = await snapshot(ids.projectA);
@@ -339,10 +341,10 @@ describe('Project membership and ID tampering (e2e)', () => {
         rule.body?.(),
       );
 
-      expect(answer(res).status).toBe(404);
+      expect(answer(res).status, JSON.stringify(res.body)).toBe(404);
       expect(await snapshot(ids.projectA)).toEqual(before);
 
-      // Same answer as for ids that do not exist: nothing leaks.
+      // Same answer as for a project that does not exist: nothing leaks.
       const unknown = await send(
         caller,
         route,
@@ -358,7 +360,7 @@ describe('Project membership and ID tampering (e2e)', () => {
   test.for(RULES.map((rule) => [rule.tc, rule.route, rule] as const))(
     'TC-AGL-34.4-%s: %s as the manager of the project is not 404',
     async ([, route, rule], ctx) => {
-      ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-11)');
+      ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-14)');
       const path = route.split(' ')[1];
 
       const res = await send(
@@ -383,7 +385,7 @@ describe('Project membership and ID tampering (e2e)', () => {
     route: string;
     path: () => string;
     body?: () => object;
-    // "refused": the answer must be 404.
+    // "refused": the answer must be 404 (or 400 for an unknown user id).
     // "ignored": the field is not an input (ValidationPipe whitelist drops it),
     // so the call may succeed, but it must not move anything into project B.
     expect: 'refused' | 'ignored';
@@ -393,55 +395,55 @@ describe('Project membership and ID tampering (e2e)', () => {
     {
       tc: '20',
       what: "B's issue under A's URL (read)",
-      route: 'GET /projects/:projectId/issues/:issueId',
-      path: () => `/projects/${ids.projectA}/issues/${ids.issueB}`,
+      route: `GET ${API}/projects/:key/issues/:issueId`,
+      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueB}`,
       expect: 'refused',
     },
     {
       tc: '21',
       what: "B's issue under A's URL (edit)",
-      route: 'PATCH /projects/:projectId/issues/:issueId',
-      path: () => `/projects/${ids.projectA}/issues/${ids.issueB}`,
+      route: `PATCH ${API}/projects/:key/issues/:issueId`,
+      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueB}`,
       body: () => ({ title: 'Tampered' }),
       expect: 'refused',
     },
     {
       tc: '22',
       what: "a comment on B's issue under A's URL",
-      route: 'POST /projects/:projectId/issues/:issueId/comments',
-      path: () => `/projects/${ids.projectA}/issues/${ids.issueB}/comments`,
+      route: `POST ${API}/projects/:key/issues/:issueId/comments`,
+      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueB}/comments`,
       body: () => ({ body: 'Tampered' }),
       expect: 'refused',
     },
     {
       tc: '23',
       what: "B's sprint under A's URL (edit)",
-      route: 'PATCH /projects/:projectId/sprints/:sprintId',
-      path: () => `/projects/${ids.projectA}/sprints/${ids.sprintB}`,
+      route: `PATCH ${API}/projects/:key/sprints/:sprintId`,
+      path: () => `${API}/projects/${ids.keyA}/sprints/${ids.sprintB}`,
       body: () => ({ goal: 'Tampered' }),
       expect: 'refused',
     },
     {
       tc: '24',
       what: "B's issue in the body, added to A's sprint",
-      route: 'POST /projects/:projectId/sprints/:sprintId/issues',
-      path: () => `/projects/${ids.projectA}/sprints/${ids.sprintA}/issues`,
+      route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
+      path: () => `${API}/projects/${ids.keyA}/sprints/${ids.sprintA}/issues`,
       body: () => ({ issueId: ids.issueB }),
       expect: 'refused',
     },
     {
       tc: '25',
       what: "A's issue added to B's sprint under A's URL",
-      route: 'POST /projects/:projectId/sprints/:sprintId/issues',
-      path: () => `/projects/${ids.projectA}/sprints/${ids.sprintB}/issues`,
+      route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
+      path: () => `${API}/projects/${ids.keyA}/sprints/${ids.sprintB}/issues`,
       body: () => ({ issueId: ids.issueA }),
       expect: 'refused',
     },
     {
       tc: '26',
       what: 'projectId of B in the body of a new issue in A',
-      route: 'POST /projects/:projectId/issues',
-      path: () => `/projects/${ids.projectA}/issues`,
+      route: `POST ${API}/projects/:key/issues`,
+      path: () => `${API}/projects/${ids.keyA}/issues`,
       body: () => ({
         type: 'TASK',
         title: 'Tampered',
@@ -452,9 +454,24 @@ describe('Project membership and ID tampering (e2e)', () => {
     {
       tc: '27',
       what: "projectId of B in the body of an edit of A's issue",
-      route: 'PATCH /projects/:projectId/issues/:issueId',
-      path: () => `/projects/${ids.projectA}/issues/${ids.issueA}`,
+      route: `PATCH ${API}/projects/:key/issues/:issueId`,
+      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueA}`,
       body: () => ({ title: 'Edited', projectId: ids.projectB }),
+      expect: 'ignored',
+    },
+    {
+      tc: '28',
+      what: "B's member removed through A's URL",
+      route: `DELETE ${API}/projects/:key/members/:userId`,
+      path: () => `${API}/projects/${ids.keyA}/members/${ids.users.memberB}`,
+      expect: 'refused',
+    },
+    {
+      tc: '29',
+      what: "managerId of B's manager in the body of an edit of project A",
+      route: `PATCH ${API}/projects/:key`,
+      path: () => `${API}/projects/${ids.keyA}`,
+      body: () => ({ managerId: ids.users.managerB }),
       expect: 'ignored',
     },
   ];
@@ -462,12 +479,16 @@ describe('Project membership and ID tampering (e2e)', () => {
   test.for(TAMPERS.map((t) => [t.tc, t.what, t] as const))(
     'TC-AGL-34.4-%s: %s is refused and changes nothing in project B',
     async ([, , t], ctx) => {
-      ctx.skip(!routes.includes(t.route), 'route not in the app yet (AGL-11)');
+      ctx.skip(!routes.includes(t.route), 'route not in the app yet (AGL-14)');
 
       const before = await snapshot(ids.projectB);
       const issueABefore = await db().query(
         'SELECT project_id FROM issues WHERE id = $1',
         [ids.issueA],
+      );
+      const managerABefore = await db().query(
+        'SELECT manager_id FROM projects WHERE id = $1',
+        [ids.projectA],
       );
       const res = await send('managerA', t.route, t.path(), t.body?.());
 
@@ -475,12 +496,17 @@ describe('Project membership and ID tampering (e2e)', () => {
         expect(res.status, JSON.stringify(res.body)).toBe(404);
       }
       expect(await snapshot(ids.projectB)).toEqual(before);
-      // A's issue is still in project A.
+      // A's issue is still in project A, and A's manager is unchanged.
       expect(
         await db().query('SELECT project_id FROM issues WHERE id = $1', [
           ids.issueA,
         ]),
       ).toEqual(issueABefore);
+      expect(
+        await db().query('SELECT manager_id FROM projects WHERE id = $1', [
+          ids.projectA,
+        ]),
+      ).toEqual(managerABefore);
     },
   );
 
