@@ -19,6 +19,7 @@ import { Roles } from '../auth/roles.decorator.js';
 import { AddMembersDto } from './dto/add-members.dto.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
+import { ListCandidatesDto } from './dto/list-candidates.dto.js';
 import { ListProjectsDto } from './dto/list-projects.dto.js';
 import { ProjectMemberGuard, type ProjectRequest } from './project-access.js';
 import { ProblemDetailsFilter } from './problem-details.filter.js';
@@ -64,6 +65,19 @@ export class ProjectsController {
   @Roles('ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER')
   members(@Req() req: ProjectRequest) {
     return this.projects.listMembers(req.project);
+  }
+
+  // AGL-12: the "add member" picker. Active users who are not yet members, found
+  // by name or email. Only the project manager or an admin (others get 403).
+  @Get(':key/member-candidates')
+  @UseGuards(ProjectMemberGuard)
+  @Roles('ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER')
+  memberCandidates(
+    @Query(new ValidationPipe({ whitelist: true, transform: true }))
+    query: ListCandidatesDto,
+    @Req() req: ProjectRequest,
+  ) {
+    return this.projects.listCandidates(req.project, query, req.user);
   }
 
   // FR-PRJ-03: only the project manager or an admin adds members. Idempotent.
