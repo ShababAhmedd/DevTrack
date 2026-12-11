@@ -1,5 +1,5 @@
 import { Route, Routes } from 'react-router';
-import { MENU } from './auth/roles.ts';
+import { ALL_ROLES, MENU } from './auth/roles.ts';
 import NavBar from './components/NavBar.tsx';
 import PasswordChangeGate, {
   SET_PASSWORD_PATH,
