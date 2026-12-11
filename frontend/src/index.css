@@ -849,6 +849,28 @@ svg {
   max-width: 440px;
 }
 
+/* Sign-in and set-password forms sit in the upper part of the page (1 part of
+   space above, 2 below), like most sign-in pages */
+.app-content:has(.login-page) {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content:has(.login-page)::before,
+.app-content:has(.login-page)::after {
+  content: '';
+  flex: 1;
+}
+
+.app-content:has(.login-page)::after {
+  flex: 2;
+}
+
+.app-content:has(.login-page) .login-page {
+  width: 100%;
+  margin: 0 auto;
+}
+
 .muted {
   color: var(--muted);
 }
@@ -1060,6 +1082,112 @@ svg {
   text-align: center;
 }
 
+/* Projects screens (AGL-12) */
+.projects-page,
+.project-detail {
+  max-width: 1200px;
+}
+
+.project-link {
+  color: var(--text-strong);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.project-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.project-key {
+  margin-left: 8px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--text-strong);
+}
+
+.project-about h2,
+.members h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.project-about {
+  padding: 20px 24px;
+}
+
+.project-about p {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.section-header h2 {
+  margin: 0;
+}
+
+.section-notice {
+  margin: 12px 16px 0;
+}
+
+.search-field-wide {
+  max-width: none;
+  margin-top: 12px;
+}
+
+.pick-list {
+  max-height: 260px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pick-list[aria-busy='true'] {
+  opacity: 0.5;
+}
+
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+
+.pick-row .avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: 0.75rem;
+}
+
+.pick-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 /* Narrow screens (768 to 1023 px): the sidebar shows icons only */
 @media (max-width: 1023px) {
   :root {
@@ -1124,4 +1252,89 @@ svg {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Project form and header buttons (AGL-12) */
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text-strong);
+  background-color: var(--input);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  resize: vertical;
+}
+
+.form textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
+}
+
+.form input[type='date'] {
+  color-scheme: dark;
+}
+
+.dialog:has(.form-row) {
+  width: min(560px, calc(100vw - 32px));
+}
+
+/* Space between the stacked cards of the project page (AGL-12) */
+.project-detail .card + .card {
+  margin-top: 16px;
+}
+
+.project-detail .page-subtitle .badge {
+  margin-left: 10px;
+}
+
+/* Selected users in the Add members dialog (AGL-12) */
+.selected-box {
+  margin-top: 8px;
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  font-size: 0.8125rem;
+  color: var(--accent-hover);
+  background-color: var(--accent-soft);
+  border-radius: 999px;
+}
+
+.chip-remove {
+  display: inline-flex;
+  padding: 3px;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.chip-remove:hover:not(:disabled) {
+  background-color: rgba(var(--accent-rgb), 0.25);
 }
