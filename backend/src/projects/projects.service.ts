@@ -1,13 +1,25 @@
 import {
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import type { QueryResultRow } from 'pg';
 import type { AuthUser } from '../auth/jwt-auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
+import type { AddMembersDto } from './dto/add-members.dto.js';
 import type { CreateProjectDto } from './dto/create-project.dto.js';
+import type { UpdateProjectDto } from './dto/update-project.dto.js';
+import type { ListCandidatesDto } from './dto/list-candidates.dto.js';
 import type { ListProjectsDto } from './dto/list-projects.dto.js';
+import {
+  assertManagerOrAdmin,
+  assertProjectActive,
+  projectNotFound,
+  type ProjectAccess,
+} from './project-access.js';
 
 interface ProjectRow {
   id: string;
@@ -138,13 +150,279 @@ export class ProjectsService {
       [actor.id, actor.role === 'ADMIN', key],
     );
     if (rows.length === 0) {
-      throw new NotFoundException({
-        statusCode: 404,
-        code: 'NOT_FOUND',
-        message: 'Project not found.',
-      });
+      throw projectNotFound();
     }
     return toProject(rows[0]);
+  }
+
+  // FR-PRJ-02: edit details and archive. Only the project's manager or an admin.
+  // Order of answers: 404 (missing or not a member), 403 (member, not manager),
+  // 422 FIELD_IMMUTABLE (key), 409 PROJECT_ARCHIVED, 400 (merged dates).
+  async update(
+    key: string,
+    dto: UpdateProjectDto,
+    actor: AuthUser,
+  ): Promise<Project> {
+    const isAdmin = actor.role === 'ADMIN';
+    return this.db.transaction(async (query) => {
+      // FOR UPDATE: two edits of one project run one after the other, so the
+      // merged dates are always checked against the latest saved values.
+      const rows = await query<ProjectRow>(
+        `SELECT ${PROJECT_COLUMNS} FROM projects p
+          WHERE upper(p.key) = upper($3) AND ${VISIBLE_TO_CALLER}
+          FOR UPDATE OF p`,
+        [actor.id, isAdmin, key],
+      );
+      if (rows.length === 0) {
+        throw projectNotFound();
+      }
+      const current = rows[0];
+      if (!isAdmin && current.manager_id !== actor.id) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'FORBIDDEN_ROLE',
+          message: 'Only the project manager or an admin can edit a project.',
+        });
+      }
+
+      // BR-14: the key never changes, not even to the same value.
+      if (dto.key !== undefined) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: 'FIELD_IMMUTABLE',
+          field: 'key',
+          message: ['key cannot be changed'],
+        });
+      }
+
+      // BR-15: an archived project is read-only.
+      if (current.is_archived) {
+        throw projectArchived();
+      }
+
+      // The rule is checked on the merged values, not only on the fields sent.
+      const startDate = dto.startDate ?? current.start_date;
+      const endDate = dto.endDate ?? current.end_date;
+      if (endDate < startDate) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          field: 'endDate',
+          message: ['endDate must not be before startDate'],
+        });
+      }
+
+      const updated = await query<ProjectRow>(
+        `UPDATE projects p
+            SET name = $2, description = $3, objectives = $4,
+                start_date = $5, end_date = $6, is_archived = $7
+          WHERE p.id = $1
+          RETURNING ${PROJECT_COLUMNS}`,
+        [
+          current.id,
+          dto.name?.trim() ?? current.name,
+          dto.description ?? current.description,
+          dto.objectives ?? current.objectives,
+          startDate,
+          endDate,
+          dto.isArchived === true,
+        ],
+      );
+      return toProject(updated[0]);
+    });
+  }
+
+  // BR-15: shared check for every write into a project (issues, sprints, edits).
+  // Archived gives 409 PROJECT_ARCHIVED; an unknown key gives 404.
+  async assertProjectActive(key: string): Promise<void> {
+    const rows = await this.db.query<{ is_archived: boolean }>(
+      `SELECT is_archived FROM projects WHERE upper(key) = upper($1)`,
+      [key],
+    );
+    if (rows.length === 0) {
+      throw projectNotFound();
+    }
+    if (rows[0].is_archived) {
+      throw projectArchived();
+    }
+  }
+
+  // FR-PRJ-03: GET /projects/{key}/members, any member (guard already checked).
+  async listMembers(project: ProjectAccess) {
+    const rows = await this.db.query<{
+      id: string;
+      full_name: string;
+      email: string;
+      role: string;
+      added_at: Date;
+    }>(
+      `SELECT u.id, u.full_name, u.email, u.role, m.added_at
+         FROM project_members m JOIN users u ON u.id = m.user_id
+        WHERE m.project_id = $1
+        ORDER BY m.added_at, u.id`,
+      [project.id],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.full_name,
+      email: r.email,
+      role: r.role,
+      addedAt: r.added_at,
+    }));
+  }
+
+  // AGL-12: users a manager can still add. Active users who are not members yet,
+  // matched on part of the name or email (case-insensitive), at most 20, by name.
+  // Manager or admin only, like adding itself. Never returns password data.
+  async listCandidates(
+    project: ProjectAccess,
+    query: ListCandidatesDto,
+    actor: AuthUser,
+  ) {
+    assertManagerOrAdmin(project, actor);
+    const q = query.q?.trim() ?? '';
+    // Escape LIKE wildcards so "%" and "_" are searched as text.
+    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const rows = await this.db.query<{
+      id: string;
+      full_name: string;
+      email: string;
+      role: string;
+    }>(
+      `SELECT u.id, u.full_name, u.email, u.role FROM users u
+        WHERE u.is_active
+          AND NOT EXISTS (SELECT 1 FROM project_members m
+                           WHERE m.project_id = $1 AND m.user_id = u.id)
+          AND (u.full_name ILIKE $2 OR u.email ILIKE $2)
+        ORDER BY lower(u.full_name), u.id
+        LIMIT 20`,
+      [project.id, pattern],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.full_name,
+      email: r.email,
+      role: r.role,
+    }));
+  }
+
+  // FR-PRJ-03: adding an existing member is not an error and makes no second row,
+  // even if that member has since been deactivated (re-adding changes nothing).
+  // Unknown users, and inactive users who are not yet members: 400 VALIDATION_FAILED
+  // naming userIds (the same status as a badly formed id), nobody added.
+  async addMembers(
+    project: ProjectAccess,
+    dto: AddMembersDto,
+    actor: AuthUser,
+  ) {
+    assertManagerOrAdmin(project, actor);
+    assertProjectActive(project);
+    const ids = [...new Set(dto.userIds)];
+
+    await this.db.transaction(async (query) => {
+      await lockActiveProject(query, project);
+      const found = await query<{ id: string }>(
+        `SELECT u.id FROM users u
+          WHERE u.id = ANY($1::bigint[])
+            AND (u.is_active
+                 OR EXISTS (SELECT 1 FROM project_members m
+                             WHERE m.project_id = $2 AND m.user_id = u.id))`,
+        [ids, project.id],
+      );
+      const ok = new Set(found.map((r) => r.id));
+      const bad = ids.filter((id) => !ok.has(id));
+      if (bad.length > 0) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          field: 'userIds',
+          message: [`Unknown or inactive users: ${bad.join(', ')}`],
+        });
+      }
+      // One MEMBER_ADDED activity per person really added (not for repeats).
+      await query(
+        `WITH added AS (
+           INSERT INTO project_members (project_id, user_id)
+           SELECT $1::bigint, unnest($2::bigint[])
+           ON CONFLICT (project_id, user_id) DO NOTHING
+           RETURNING user_id)
+         INSERT INTO activities
+           (project_id, entity_type, entity_id, actor_id, action, field, new_value)
+         SELECT $1::bigint, 'PROJECT', $1::bigint, $3::bigint,
+                'MEMBER_ADDED', 'member', u.full_name
+           FROM added JOIN users u ON u.id = added.user_id`,
+        [project.id, ids, actor.id],
+      );
+    });
+    return this.listMembers(project);
+  }
+
+  // FR-PRJ-03, BR-06: in one transaction, remove the membership and unassign the
+  // user's issues of this project. The manager cannot be removed.
+  async removeMember(
+    project: ProjectAccess,
+    userId: string,
+    actor: AuthUser,
+  ): Promise<void> {
+    assertManagerOrAdmin(project, actor);
+    assertProjectActive(project);
+    if (userId === project.managerId) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'MANAGER_NOT_REMOVABLE',
+        message: 'The project manager cannot be removed.',
+      });
+    }
+    // Not a numeric id cannot be a member either.
+    if (!/^[1-9]\d{0,17}$/.test(userId)) {
+      throw memberNotFound();
+    }
+
+    await this.db.transaction(async (query) => {
+      await lockActiveProject(query, project);
+      const removed = await query<{ full_name: string }>(
+        `WITH gone AS (
+           DELETE FROM project_members WHERE project_id = $1 AND user_id = $2
+           RETURNING user_id)
+         SELECT u.full_name FROM gone JOIN users u ON u.id = gone.user_id`,
+        [project.id, userId],
+      );
+      if (removed.length === 0) {
+        throw memberNotFound();
+      }
+      // A no-op while the project has no issues assigned to the user. The version
+      // goes up so an editor holding the old version gets 409 (BR-04), and each
+      // issue gets the same history row a normal unassign would (FR-ISS-04).
+      const unassigned = await query<{ id: string }>(
+        `UPDATE issues
+            SET assignee_id = NULL, version = version + 1, updated_at = now()
+          WHERE project_id = $1 AND assignee_id = $2
+          RETURNING id`,
+        [project.id, userId],
+      );
+      if (unassigned.length > 0) {
+        await query(
+          `INSERT INTO activities
+             (project_id, entity_type, entity_id, actor_id, action, field, old_value, new_value)
+           SELECT $1::bigint, 'ISSUE', unnest($2::bigint[]), $3::bigint,
+                  'FIELD_CHANGED', 'assignee', $4, NULL`,
+          [
+            project.id,
+            unassigned.map((r) => r.id),
+            actor.id,
+            removed[0].full_name,
+          ],
+        );
+      }
+      // The person's name is kept in the history (users rows are never deleted;
+      // the name is also written here so the entry reads on its own).
+      await query(
+        `INSERT INTO activities
+           (project_id, entity_type, entity_id, actor_id, action, field, old_value)
+         VALUES ($1, 'PROJECT', $1, $3, 'MEMBER_REMOVED', 'member', $2)`,
+        [project.id, removed[0].full_name, actor.id],
+      );
+    });
   }
 }
 
@@ -180,6 +458,42 @@ function normaliseKey(value: unknown): string {
     });
   }
   return raw.toUpperCase();
+}
+
+// The guard read is_archived before this transaction began, so the project could
+// have been archived since (BR-15). Lock the row (FOR SHARE: archiving needs a
+// conflicting write lock, so it waits for us) and check again.
+async function lockActiveProject(
+  query: <R extends QueryResultRow = any>(
+    text: string,
+    params?: unknown[],
+  ) => Promise<R[]>,
+  project: ProjectAccess,
+): Promise<void> {
+  const rows = await query<{ is_archived: boolean }>(
+    `SELECT is_archived FROM projects WHERE id = $1 FOR SHARE`,
+    [project.id],
+  );
+  if (rows.length === 0) {
+    throw projectNotFound();
+  }
+  assertProjectActive({ ...project, isArchived: rows[0].is_archived });
+}
+
+function projectArchived(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'PROJECT_ARCHIVED',
+    message: 'This project is archived and read-only.',
+  });
+}
+
+function memberNotFound(): NotFoundException {
+  return new NotFoundException({
+    statusCode: 404,
+    code: 'NOT_FOUND',
+    message: 'Member not found.',
+  });
 }
 
 function keyTaken(): ConflictException {

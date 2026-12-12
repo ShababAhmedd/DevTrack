@@ -85,7 +85,7 @@ test.describe('sign in and navigation (needs the backend)', () => {
   });
 
   // Demo feedback (FR-AUTH-02, NFR-SEC-02): after an admin deactivates a signed-in
-  // user, their next page change or reload ends on /login, not on home.
+  // user, their next page change ends on /login and they stay signed out.
   test('deactivated user is sent to the login page on the next click and after a reload @auth', async ({
     page,
     request,
@@ -137,8 +137,9 @@ test.describe('sign in and navigation (needs the backend)', () => {
     await expect(page).toHaveURL(/\/login$/);
     await new NavBar(page).expectSignedOut();
 
-    // A reload or opening home also ends on /login.
+    // Home is public: opening it shows the signed-out view, not the menu.
     await page.goto('/');
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/$/);
+    await new NavBar(page).expectSignedOut();
   });
 });
