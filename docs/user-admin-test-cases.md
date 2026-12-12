@@ -1,6 +1,6 @@
 # AGL-08.6: User administration test cases and run
 
-Test cases for the user administration of DevTrack (API and screen), written and run by QA 1 (Kazi Abu Jafor Arif) for task AGL-08.6.
+Test cases for the user administration of DevTrack (API and screen), written and run by QA 1 (Kazi Abu Jafor Arif) for task AGL-08.6. Case 39 (staging) was run by QA 2 (Sanzida Khan Mitu), who took the task over on Dec 9, 2026.
 
 Scope: the tasks AGL-08.1 (list, search, create), AGL-08.2 (edit, change role, deactivate, reactivate), AGL-08.3 (role check on every endpoint), AGL-08.4 (set a new password at first login) and AGL-08.5 (Users screen).
 
@@ -10,9 +10,9 @@ Seed users (all active, password from the seed script). Credentials supplied sep
 
 Error codes EMAIL_TAKEN, CANNOT_CHANGE_SELF and PASSWORD_CHANGE_REQUIRED come from the developer's PRs (#63, #64, #66). They are not in the SRS §5.3 error table.
 
-API paths in this file are relative to /api/v1 (SRS §5.3). The current build serves them without it.
+API paths in this file are relative to /api/v1 (SRS §5.3). Run 1 used builds that served them without it. Since PR #89 (master 96adc82, Dec 9, 2026) the build serves them under /api/v1, so GET /admin/users is GET /api/v1/admin/users. Only GET / stays at the root.
 
-Each case was run when its task reached QA, so the build differs per case (see Run history). The Actual Result and Test Result columns hold the latest run. Before a new run, run the cases again on the newest master and update both columns. Cases 09, 11, 12, 13, 14 and 32 were corrected after review (AGL-08.4 was merged after the first run) and re-run on the newest master.
+Each case was run when its task reached QA, so the build differs per case (see Run history). The Actual Result and Test Result columns hold the latest run. Before a new run, run the cases again on the newest master and update both columns. Cases 09, 11, 12, 13, 14 and 32 were corrected after review (AGL-08.4 was merged after the first run) and re-run on the newest master. Run 2 (Dec 9, 2026) repeated cases 01 to 36 on staging for case 39; its results are in the case 39 row and in Run history, and the rows of cases 01 to 36 keep their run 1 results.
 
 | Test Case ID | Module | Test Case Title | Preconditions | Test Steps | Test Data | Expected Result | Actual Result | Test Result (Pass/Fail) | Remarks |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -54,15 +54,16 @@ Each case was run when its task reached QA, so the build differs per case (see R
 | TC-AGL-08.6-36 | Users screen | Verify reload, double click and a name that is too long on the Users screen | Users screen open. | 1. Press F5<br>2. Double-click Create on a valid new user quickly<br>3. Type a name of more than 120 characters | Build: master f33c00a (local), Brave, private window.<br>admin@devtrack.local (Admin). Credentials supplied separately | Step 1: the page and the list stay. Step 2: only one user is created. Step 3: refused with a message (users.full_name is 120 characters, §5.2) | Re-checked Dec 4, 2026 (build f33c00a, local, Brave): all steps match the expected result | Pass |  |
 | TC-AGL-08.6-37 | Users screen | Verify that a signed-in user can change his own password from the screen | A user is signed in. | 1. Open the user menu<br>2. Look for a change-password option | Build: master 40f54b8 (local), Brave, private window. | A way to change the password while signed in (inferred; the SRS only requires the first-login change, FR-AUTH-02) |  | Not run | The user menu has only Sign out. A password change while signed in exists only as the API call (case 25). Ask the BA if a screen is planned. |
 | TC-AGL-08.6-38 | Edit and deactivate (API) | Verify that the issues, comments and activity of a deactivated user still show his name | A user with issues, comments and activity is deactivated. | 1. Deactivate the user<br>2. Open an issue, a comment and an activity entry of that user | Build: TBD (no issue, comment or activity screens yet) | The name of the user is still shown everywhere (task AGL-08.2 done-when) |  | Not run | The screens are not built yet. Case 16 shows that the user row stays with the name. Run when those screens exist. |
-| TC-AGL-08.6-39 | Staging | Verify the user administration steps on staging | Staging is live (AGL-09). | 1. Repeat cases 01 to 36 against the staging web and API addresses | Build: TBD (staging). Staging web: https://devtrack-web-git-master-devtrack4.vercel.app. Staging API: https://devtrack-api-git-master-devtrack4.vercel.app. Staging has the demo seed data | The same results as on the local build |  | Not run | Staging is live now (AGL-09). Not run yet. The API address without a login gives 401, which is correct. |
+| TC-AGL-08.6-39 | Staging | Verify the user administration steps on staging | Staging is live (AGL-09). | 1. Repeat cases 01 to 36 against the staging web and API addresses | Build: staging, deployed from master 96adc82 (case 21: local master 96adc82). Staging web: https://devtrack4-staging.vercel.app. Staging API: https://devtrack4-api-staging.vercel.app/api/v1. Staging has the demo seed data.<br>API cases by a Node script (fetch), screen cases in Edge, private windows. Seed users were not changed; deactivate and role-change cases used new users (qa.stg…63547@devtrack.local, mitu2, mitu3, mitu4@gmail.com) | The same results as on the local build | API cases 01 to 20 and 22 to 26: 25 pass, 0 fail (same status codes and error codes as run 1, under /api/v1).<br>Case 21: 93 backend tests pass; without @Roles('ADMIN') route-roles.spec.ts fails naming GET /admin/users, POST /admin/users and PATCH /admin/users/:id; file restored, git status clean.<br>Screen cases 27 to 36: all as expected. 29: Full name is required, Email is required, Enter a valid email address, Use 8 to 64 characters, A user with this email already exists; the form stays open. 31: Set a new password page, then DevTrack opens. 33: Cancel keeps the user active; Deactivate makes him Inactive and his sign-in gives Invalid email or password; after Reactivate he signs in. 34: own row has only Edit; own role is locked (You cannot change your own role.); own name changed and put back. 35: rahim and karim have no Users menu; rahim gets the No access page on /admin/users. 36: F5 keeps the list; a double click on Create made one user (mitu4, total 1); a name over 120 characters gives Use at most 120 characters. | Pass | Run 2, Dec 9, 2026, by QA 2 after PR #89 moved the API under /api/v1. Not shown separately on the screen (covered by the API cases of the same run): page 2 in 27 (case 04), a password without a digit in 29 (case 08), the sign-out of a signed-in user after a role change in 32 (case 13), the No access page for karim in 35 (case 17). Case 31 steps 2, 3, 5 and 6 were checked by the tester; screenshots of steps 1 and 4. The first create in 30 showed Something went wrong, because the script run (case 14 renames the Admin) had ended the Admin's browser session; after signing in again it worked. See open question 5. Screenshots and the script output are kept by QA 2. |
 
 ## Run history
 
 | Run | Date | Build | Pass | Fail | Not run | Bugs | By |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Nov 27 to Dec 4, 2026 | master e8a19c9 (AGL-08.1), 4e1309a (AGL-08.2), 8be0fbd (AGL-08.3, AGL-08.4), 40f54b8 (AGL-08.5), master f33c00a (re-run of 09, 11, 12, 13, 14, 32 and re-check of 27 to 36 after review), local, PowerShell and Brave | 36 | 0 | 3 (37 no change-password option on the screen; 38 issue, comment and activity screens not built; 39 staging not run yet) | None | QA 1 · Kazi Abu Jafor Arif |
+| 2 | Dec 9, 2026 | Staging, deployed from master 96adc82 (API under /api/v1), case 21 on local master 96adc82, Node script and Edge | 1 (39: cases 01 to 36 repeated on staging, all as expected) | 0 | 2 (37 and 38, as in run 1) | None | QA 2 · Sanzida Khan Mitu |
 
-**Current total (latest result per case): 35 pass, 0 fail, 4 not run, 39 cases.** Case 11 was a pass; it is Not run since its step 5 expected result changed after the demo on Dec 4, 2026.
+**Current total (latest result per case): 36 pass, 0 fail, 3 not run, 39 cases.** Case 11 was a pass; it is Not run since its step 5 expected result changed after the demo on Dec 4, 2026.
 
 ## Coverage
 
@@ -76,8 +77,9 @@ Each case was run when its task reached QA, so the build differs per case (see R
 | NFR-SEC-01 password rules (8 to 64 characters, a letter and a digit) | 08, 23, 24, 29, 31 |
 | NFR-SEC-02 sessions end when a user is deactivated, changes role or password | 11, 13, 25, 26, 32, 33 |
 | NFR-SEC-03 role check on every endpoint | 17–21 |
+| AGL-09 staging works like the local build | 39 |
 
-Not covered here: a password change while signed in on the screen (case 37), names in issues, comments and activity (case 38) and staging (case 39).
+Not covered here: a password change while signed in on the screen (case 37) and names in issues, comments and activity (case 38).
 
 ## Open questions for the BA
 
@@ -85,3 +87,4 @@ Not covered here: a password change while signed in on the screen (case 37), nam
 2. Where should the name of a deactivated user show (issues, comments, activity), and when can this be tested (case 38)?
 3. Should the error codes EMAIL_TAKEN, CANNOT_CHANGE_SELF and PASSWORD_CHANGE_REQUIRED be added to the SRS §5.3 error table?
 4. page=abc returns three messages, one of them page must not be greater than 9007199254740991 (case 05). Is a cleaner message wanted? (S4)
+5. When the Admin's session has already ended (for example after his own name was changed in another window), Create user shows "Something went wrong. Please try again." and stays on the page, instead of sending him to Sign in. Is that the wanted behaviour (case 39, run 2)?
