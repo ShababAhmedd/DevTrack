@@ -8,8 +8,10 @@ import { createTestApp } from './utils/test-app.js';
 // AGL-34.4: whose project (BR-03) and ID tampering (NFR-SEC-04).
 // Which role may call what is tested in role-matrix.e2e-spec.ts.
 //
-// BR-03: someone who is not in a project gets 404 (not 403) on the project
-// and on everything inside it, so they cannot even tell that it exists.
+// BR-03, FR-PRJ-04: someone who is not in a project gets 404 (not 403) on the
+// project and on everything inside it, so they cannot even tell that it exists.
+// The project manager and an admin (admins see every project) get the normal
+// answer on the same calls.
 // NFR-SEC-04: putting another project's id in a URL or body is refused and
 // changes nothing.
 //
@@ -17,6 +19,8 @@ import { createTestApp } from './utils/test-app.js';
 // The issue, comment and sprint rows are a guess from the SRS: those routes
 // come with AGL-14 and later. A row whose route is not in the app yet is
 // skipped, so it can never pass by accident (a missing route also answers 404).
+// A skipped row is NOT verified: AGL-34.4 is only complete for those routes
+// once AGL-14 builds them and the rows run and pass.
 // TODO(AGL-14): when a guessed route is built, make its path match the real one.
 
 const API = '/api/v1';
@@ -70,68 +74,97 @@ const unknownIds = (): Ids => ({
 interface Rule {
   tc: string;
   route: string; // "METHOD /path" exactly as Express lists it
+  ok: number; // the status the manager and an admin must get
   body?: () => object;
 }
 
 // One row per project-scoped endpoint. The route keeps the ":param" names,
 // so it can be matched with the app's own route list.
-// The DELETE row is last: when the manager runs it, memberA leaves project A.
+// The DELETE row removes memberA, so each allowed call puts memberA back first.
 const RULES: Rule[] = [
-  { tc: '01', route: `GET ${API}/projects/:key` },
+  { tc: '01', route: `GET ${API}/projects/:key`, ok: 200 },
   {
     tc: '02',
     route: `PATCH ${API}/projects/:key`,
+    ok: 200,
     body: () => ({ name: 'Changed by an outsider' }),
   },
-  { tc: '03', route: `GET ${API}/projects/:key/members` },
+  { tc: '03', route: `GET ${API}/projects/:key/members`, ok: 200 },
   {
     tc: '04',
     route: `POST ${API}/projects/:key/members`,
+    ok: 200,
     // memberA is already in A, so the manager's call adds nobody new.
     body: () => ({ userIds: [ids.users.memberA] }),
   },
-  { tc: '05', route: `GET ${API}/projects/:key/issues` },
+  { tc: '05', route: `GET ${API}/projects/:key/issues`, ok: 200 },
   {
     tc: '06',
     route: `POST ${API}/projects/:key/issues`,
+    ok: 201,
     body: () => ({ type: 'TASK', title: 'Made by an outsider' }),
   },
-  { tc: '07', route: `GET ${API}/projects/:key/issues/:issueId` },
+  { tc: '07', route: `GET ${API}/projects/:key/issues/:issueId`, ok: 200 },
   {
     tc: '08',
     route: `PATCH ${API}/projects/:key/issues/:issueId`,
+    ok: 200,
     body: () => ({ title: 'Changed by an outsider' }),
   },
-  { tc: '09', route: `GET ${API}/projects/:key/issues/:issueId/comments` },
+  {
+    tc: '09',
+    route: `GET ${API}/projects/:key/issues/:issueId/comments`,
+    ok: 200,
+  },
   {
     tc: '10',
     route: `POST ${API}/projects/:key/issues/:issueId/comments`,
+    ok: 201,
     body: () => ({ body: 'Written by an outsider' }),
   },
-  { tc: '11', route: `GET ${API}/projects/:key/sprints` },
+  { tc: '11', route: `GET ${API}/projects/:key/sprints`, ok: 200 },
   {
     tc: '12',
     route: `POST ${API}/projects/:key/sprints`,
+    ok: 201,
     body: () => ({ name: 'Outsider sprint', startDate: '2027-01-04' }),
   },
   {
     tc: '13',
     route: `PATCH ${API}/projects/:key/sprints/:sprintId`,
+    ok: 200,
     body: () => ({ goal: 'Changed by an outsider' }),
   },
   {
     tc: '14',
     route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
+    ok: 201,
     body: () => ({ issueId: ids.issueA }),
   },
   // AGL-12: the user picker of the "Add members" dialog.
-  { tc: '16', route: `GET ${API}/projects/:key/member-candidates` },
-  { tc: '15', route: `DELETE ${API}/projects/:key/members/:userId` },
+  { tc: '16', route: `GET ${API}/projects/:key/member-candidates`, ok: 200 },
+  { tc: '15', route: `DELETE ${API}/projects/:key/members/:userId`, ok: 204 },
 ];
 
-// A route is "project-scoped" if it has one of these in its path.
-// The guard test (TC-30) makes every such route have a row in RULES.
-const SCOPED = /\/projects\/|\/issues\b|\/sprints\b|\/comments\b/;
+// Every route of the app that is NOT inside a project, listed by hand.
+// The guard test (TC-30) makes each route of the app be either here or in
+// RULES. So any new route, whatever its path, fails CI until someone decides
+// which list it belongs to (and a project route then needs a rule).
+const NOT_IN_A_PROJECT = [
+  `GET ${API}/access-check/any`,
+  `GET ${API}/access-check/admin`,
+  `GET ${API}/access-check/manager`,
+  `POST ${API}/auth/login`,
+  `POST ${API}/auth/refresh`,
+  `POST ${API}/auth/logout`,
+  `GET ${API}/auth/me`,
+  `POST ${API}/me/password`,
+  `GET ${API}/admin/users`,
+  `POST ${API}/admin/users`,
+  `PATCH ${API}/admin/users/:id`,
+  `GET ${API}/projects`, // the list: BR-03 there is tested in AGL-11.4
+  `POST ${API}/projects`, // create: no project exists yet
+];
 
 // Puts the values into a route path: ":key" -> "MABCDEF", and so on.
 function fill(path: string, to: Ids): string {
@@ -145,12 +178,14 @@ function fill(path: string, to: Ids): string {
 describe('Project membership and ID tampering (e2e)', () => {
   let app: INestApplication<App>;
   let admin: AdminDb;
-  const tokens = {} as Record<UserName, string>;
+  // "admin" is the seed admin. It is in no test project.
+  type Caller = UserName | 'admin';
+  const tokens = {} as Record<Caller, string>;
   let routes: string[] = [];
 
   const db = () => testDb(app);
 
-  function send(caller: UserName, route: string, path: string, body?: object) {
+  function send(caller: Caller, route: string, path: string, body?: object) {
     const verb = route.split(' ')[0].toLowerCase() as
       'get' | 'post' | 'patch' | 'put' | 'delete';
     return request(app.getHttpServer())
@@ -201,6 +236,18 @@ describe('Project membership and ID tampering (e2e)', () => {
       comments: await q(
         `SELECT c.* FROM comments c JOIN issues i ON i.id = c.issue_id
           WHERE i.project_id = $1 ORDER BY c.id`,
+      ),
+      // The history (BR-12): a refused call must not write a row.
+      activities: await q(
+        'SELECT * FROM activities WHERE project_id = $1 ORDER BY id',
+      ),
+      issueLinks: await q(
+        `SELECT l.* FROM issue_links l JOIN issues i ON i.id = l.bug_id
+          WHERE i.project_id = $1 ORDER BY l.bug_id, l.story_id`,
+      ),
+      bugDetails: await q(
+        `SELECT b.* FROM bug_details b JOIN issues i ON i.id = b.issue_id
+          WHERE i.project_id = $1 ORDER BY b.issue_id`,
       ),
     };
   }
@@ -313,10 +360,11 @@ describe('Project membership and ID tampering (e2e)', () => {
     ids.sprintA = await makeSprint(ids.projectA);
     ids.sprintB = await makeSprint(ids.projectB);
 
-    // 4 of the 10 logins allowed per minute.
+    // 5 of the 10 logins allowed per minute.
     for (const name of Object.keys(USERS) as UserName[]) {
       tokens[name] = (await loginAs(app, emailOf(name))).accessToken;
     }
+    tokens.admin = (await loginAs(app, SEED_USERS.admin)).accessToken;
   });
 
   afterAll(async () => {
@@ -360,22 +408,34 @@ describe('Project membership and ID tampering (e2e)', () => {
   );
 
   // Shows the 404 above comes from the membership check, not from a broken
-  // route: the manager of project A is let in on the same call.
-  test.for(RULES.map((rule) => [rule.tc, rule.route, rule] as const))(
-    'TC-AGL-34.4-%s: %s as the manager of the project is not 404',
-    async ([, route, rule], ctx) => {
+  // route: the manager of project A, and an admin who is not in project A,
+  // get exactly the normal answer on the same call (BR-03, FR-PRJ-04).
+  const ALLOWED_CALLS = RULES.flatMap((rule) =>
+    (['managerA', 'admin'] as const).map(
+      (caller) => [rule.tc, rule.route, caller, rule] as const,
+    ),
+  );
+
+  test.for(ALLOWED_CALLS)(
+    'TC-AGL-34.4-%s: %s as %s gets the normal answer',
+    async ([, route, caller, rule], ctx) => {
       ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-14)');
       const path = route.split(' ')[1];
+      // The DELETE row removes memberA: put them back before every call.
+      await db().query(
+        `INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)
+         ON CONFLICT DO NOTHING`,
+        [ids.projectA, ids.users.memberA],
+      );
 
       const res = await send(
-        'managerA',
+        caller,
         route,
         fill(path, idsOfA()),
         rule.body?.(),
       );
 
-      expect(res.status, JSON.stringify(res.body)).not.toBe(404);
-      expect(res.status, JSON.stringify(res.body)).not.toBe(403);
+      expect(res.status, JSON.stringify(res.body)).toBe(rule.ok);
     },
   );
 
@@ -516,10 +576,18 @@ describe('Project membership and ID tampering (e2e)', () => {
 
   // ---- Guard: a new project-scoped endpoint fails CI until it has a rule ----
 
-  it('TC-AGL-34.4-30: every project-scoped endpoint of the app has a rule', () => {
-    const scoped = routes.filter((r) => SCOPED.test(r.split(' ')[1]));
+  it('TC-AGL-34.4-30: every endpoint of the app is listed, and every project endpoint has a rule', () => {
     const covered = RULES.map((rule) => rule.route);
+    const listed = [...covered, ...NOT_IN_A_PROJECT];
+    // "/" is the liveness check outside /api/v1. Express lists it once per
+    // HTTP method, so it is left out here.
+    const real = routes.filter((r) => r.split(' ')[1] !== '/');
 
-    expect(scoped.filter((r) => !covered.includes(r)).sort()).toEqual([]);
+    // A new route that is in neither list fails here.
+    expect(real.filter((r) => !listed.includes(r)).sort()).toEqual([]);
+    // A route with a project key in its path may not hide in the other list.
+    expect(NOT_IN_A_PROJECT.filter((r) => r.includes(':key'))).toEqual([]);
+    // The hand-made list has no stale entries.
+    expect(NOT_IN_A_PROJECT.filter((r) => !real.includes(r))).toEqual([]);
   });
 });
