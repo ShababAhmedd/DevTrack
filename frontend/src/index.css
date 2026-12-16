@@ -1084,7 +1084,8 @@ svg {
 
 /* Projects screens (AGL-12) */
 .projects-page,
-.project-detail {
+.project-detail,
+.issue-detail {
   max-width: 1200px;
 }
 
@@ -1292,7 +1293,8 @@ svg {
 }
 
 /* Space between the stacked cards of the project page (AGL-12) */
-.project-detail .card + .card {
+.project-detail .card + .card,
+.issue-detail .card + .card {
   margin-top: 16px;
 }
 
@@ -1343,18 +1345,22 @@ svg {
    anywhere instead of pushing the page wider. */
 .project-link,
 .project-detail h1,
+.issue-detail h1,
+.issue-fields dd,
 .project-about p,
 .person {
   overflow-wrap: anywhere;
 }
 
 .project-detail .page-header > div:first-child,
+.issue-detail .page-header > div:first-child,
 .projects-page .page-header > div:first-child {
   min-width: 0;
 }
 
 /* Buttons stay whole and wrap below the title on narrow screens. */
-.project-detail .page-header {
+.project-detail .page-header,
+.issue-detail .page-header {
   flex-wrap: wrap;
   gap: 12px;
 }
@@ -1381,12 +1387,14 @@ svg {
 
 /* Edit and Archive stay at the right of the title, whatever its length: the
    title block shrinks and wraps, the buttons never move below it. */
-.project-detail .page-header {
+.project-detail .page-header,
+.issue-detail .page-header {
   flex-wrap: nowrap;
   align-items: flex-start;
 }
 
-.project-detail .page-header > div:first-child {
+.project-detail .page-header > div:first-child,
+.issue-detail .page-header > div:first-child {
   flex: 1 1 0;
 }
 
@@ -1408,4 +1416,60 @@ svg {
 .form-error,
 .field-error {
   overflow-wrap: anywhere;
+}
+
+/* Issue detail page (AGL-15.1); its layout shares the .project-detail rules */
+.issue-detail h1 {
+  margin: 4px 0 0;
+}
+
+.issue-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.issue-fields dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.issue-fields dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.issue-fields dd {
+  margin: 2px 0 0;
+}
+
+/* Bug-only fields of the issue form (AGL-15.1) */
+.bug-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.bug-fields > label:first-of-type {
+  margin-top: 4px;
+}
+
+.bug-fields legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.bug-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }

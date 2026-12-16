@@ -1,11 +1,20 @@
-import { ArrowLeft, CircleCheck, Compass, Pencil, Archive } from 'lucide-react';
+import {
+  ArrowLeft,
+  CircleCheck,
+  Compass,
+  Pencil,
+  Archive,
+  Plus,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { getProject, ProjectsError, type Project } from '../api/projects.ts';
 import { useSession } from '../auth/useSession.ts';
 import ArchiveProjectDialog from '../components/ArchiveProjectDialog.tsx';
+import IssueFormDialog from '../components/IssueFormDialog.tsx';
 import MembersSection from '../components/MembersSection.tsx';
 import ProjectFormDialog from '../components/ProjectFormDialog.tsx';
+import { canWorkOnIssues } from '../issues/rules.ts';
 import { canManageMembers, formatDate } from '../projects/rules.ts';
 
 // The answer to one project request. "key" says which project it answers.
@@ -20,7 +29,10 @@ type Loaded =
 function ProjectDetail({ projectKey: key }: { projectKey: string }) {
   const { userId, role } = useSession();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [dialog, setDialog] = useState<'edit' | 'archive' | null>(null);
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<'edit' | 'archive' | 'issue' | null>(
+    null,
+  );
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -82,6 +94,8 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
   // Edit and archive follow the member rule: the manager or an admin, and never
   // on an archived project (BR-15). The server checks again (403, 409).
   const canManage = canManageMembers(project, userId, role);
+  // AGL-15.1: every member creates issues, but not in an archived project.
+  const canCreateIssue = canWorkOnIssues(project);
 
   // The saved project replaces the one on screen; no second request is needed.
   function saved(next: Project, message: string) {
@@ -114,30 +128,47 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
             </span>
           </p>
         </div>
-        {canManage && (
+        {(canCreateIssue || canManage) && (
           <div className="header-actions">
-            <button
-              type="button"
-              className="button"
-              onClick={() => {
-                setNotice('');
-                setDialog('edit');
-              }}
-            >
-              <Pencil size={14} aria-hidden="true" />
-              Edit
-            </button>
-            <button
-              type="button"
-              className="button button-danger"
-              onClick={() => {
-                setNotice('');
-                setDialog('archive');
-              }}
-            >
-              <Archive size={14} aria-hidden="true" />
-              Archive
-            </button>
+            {canCreateIssue && (
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => {
+                  setNotice('');
+                  setDialog('issue');
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                Create issue
+              </button>
+            )}
+            {canManage && (
+              <>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    setNotice('');
+                    setDialog('edit');
+                  }}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="button button-danger"
+                  onClick={() => {
+                    setNotice('');
+                    setDialog('archive');
+                  }}
+                >
+                  <Archive size={14} aria-hidden="true" />
+                  Archive
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -184,6 +215,24 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
           project={project}
           onClose={() => setDialog(null)}
           onSaved={saved}
+        />
+      )}
+      {dialog === 'issue' && (
+        <IssueFormDialog
+          projectKey={project.key}
+          issue={null}
+          role={role}
+          userId={userId}
+          onClose={() => setDialog(null)}
+          onArchived={() => {
+            setDialog(null);
+            setLoaded({ key, project: { ...project, isArchived: true } });
+          }}
+          onSaved={(issue) =>
+            navigate(`/issues/${encodeURIComponent(issue.key)}`, {
+              state: { notice: `${issue.key} was created.` },
+            })
+          }
         />
       )}
       {dialog === 'archive' && (
