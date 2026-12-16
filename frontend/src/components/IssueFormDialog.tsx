@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import {
   createIssue,
   IssuesError,
-  updateIssue,
   type BugDetails,
   type Issue,
   type IssueType,
@@ -15,10 +14,8 @@ import type { Role } from '../auth/roles.ts';
 import {
   assigneeOptions,
   canSetPoints,
-  canUnassign,
   ENVIRONMENT_MAX,
   ISSUE_TITLE_MAX,
-  issueChanges,
   issueFormProblems,
   PRIORITY_LABELS,
   SEVERITY_LABELS,
@@ -30,12 +27,10 @@ import Dialog from './Dialog.tsx';
 
 interface Props {
   projectKey: string;
-  // The issue to edit, or null to create a new one.
-  issue: Issue | null;
   role: Role | null;
   userId: string | null;
   onClose: () => void;
-  // Called with the saved issue.
+  // Called with the created issue.
   onSaved: (issue: Issue) => void;
   // Called when the server says the project was archived meanwhile (409), so
   // the page can show it as read-only.
@@ -66,40 +61,32 @@ const BUG_TEXTS = [
   { field: 'actualResult', id: 'bug-actual', label: 'Actual result', rows: 2 },
 ] as const;
 
-// AGL-15.1 (FR-ISS-01, FR-BUG-01, FR-ISS-04, FR-ISS-05): create an issue or edit
-// it. The form adapts to the type: a Bug also asks for environment, steps,
-// expected and actual result and severity. The type is chosen once and is
-// locked when editing. The page checks the same required fields as the server,
-// so a refused form shows its message at once.
+// AGL-15.1 (FR-ISS-01, FR-BUG-01, FR-ISS-04, FR-ISS-05): create an issue. The
+// form adapts to the type: a Bug also asks for environment, steps, expected and
+// actual result and severity. The page checks the same required fields as the
+// server, so a refused form shows its message at once. Editing happens in
+// place on the issue page.
 function IssueFormDialog({
   projectKey,
-  issue,
   role,
   userId,
   onClose,
   onSaved,
   onArchived,
 }: Props) {
-  const editing = issue !== null;
-  const [type, setType] = useState<IssueType>(issue?.type ?? 'STORY');
-  const [title, setTitle] = useState(issue?.title ?? '');
-  const [description, setDescription] = useState(issue?.description ?? '');
-  const [priority, setPriority] = useState<Priority>(
-    issue?.priority ?? 'MEDIUM',
-  );
-  const [points, setPoints] = useState(
-    issue?.storyPoints ? String(issue.storyPoints) : '',
-  );
-  const [assigneeId, setAssigneeId] = useState(issue?.assignee?.id ?? '');
-  const [bug, setBug] = useState<BugForm>(
-    issue?.bug ?? {
-      environment: '',
-      stepsToReproduce: '',
-      expectedResult: '',
-      actualResult: '',
-      severity: '',
-    },
-  );
+  const [type, setType] = useState<IssueType>('STORY');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [priority, setPriority] = useState<Priority>('MEDIUM');
+  const [points, setPoints] = useState('');
+  const [assigneeId, setAssigneeId] = useState('');
+  const [bug, setBug] = useState<BugForm>({
+    environment: '',
+    stepsToReproduce: '',
+    expectedResult: '',
+    actualResult: '',
+    severity: '',
+  });
   // null while loading, 'error' when the list could not be loaded
   const [members, setMembers] = useState<Member[] | 'error' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
@@ -159,43 +146,26 @@ function IssueFormDialog({
       return;
     }
 
-    const storyPoints = points ? Number(points) : null;
-    const assignee = assigneeId || null;
-    const bugValues: BugDetails = {
-      ...bug,
-      environment: bug.environment.trim(),
-      severity: bug.severity as Severity,
-    };
-
-    // Edit: only the fields that changed are sent.
-    const changed = editing
-      ? issueChanges(issue, {
-          title: title.trim(),
-          description,
-          priority,
-          storyPoints,
-          assigneeId: assignee,
-          bug: isBug ? bugValues : null,
-        })
-      : {};
-    if (editing && Object.keys(changed).length === 0) {
-      onClose(); // nothing changed, nothing to save
-      return;
-    }
-
     setSaving(true);
     try {
-      const saved = editing
-        ? await updateIssue(issue.key, changed)
-        : await createIssue(projectKey, {
-            type,
-            title: title.trim(),
-            description,
-            priority,
-            ...(storyPoints !== null ? { storyPoints } : {}),
-            assigneeId: assignee,
-            ...(isBug ? { bug: bugValues } : {}),
-          });
+      const saved = await createIssue(projectKey, {
+        type,
+        title: title.trim(),
+        description,
+        priority,
+        // left out when empty: a team member may not set points (SRS §1.3)
+        ...(points ? { storyPoints: Number(points) } : {}),
+        assigneeId: assigneeId || null,
+        ...(isBug
+          ? {
+              bug: {
+                ...bug,
+                environment: bug.environment.trim(),
+                severity: bug.severity as Severity,
+              },
+            }
+          : {}),
+      });
       onSaved(saved);
     } catch (e) {
       setSaving(false);
@@ -234,19 +204,11 @@ function IssueFormDialog({
   }
 
   const options = Array.isArray(members)
-    ? assigneeOptions(members, role, userId, issue?.assignee?.id ?? null)
+    ? assigneeOptions(members, role, userId, null)
     : [];
-  // The saved assignee stays visible even before the member list arrives.
-  const savedAssignee = issue?.assignee;
-  const showSavedAssignee =
-    savedAssignee && !options.some((m) => m.id === savedAssignee.id);
 
   return (
-    <Dialog
-      title={editing ? `Edit ${issue.key}` : 'New issue'}
-      busy={saving}
-      onClose={onClose}
-    >
+    <Dialog title="New issue" busy={saving} onClose={onClose}>
       <form ref={formRef} className="form" onSubmit={handleSubmit} noValidate>
         {serverError && (
           <p className="form-error" role="alert">
@@ -260,8 +222,7 @@ function IssueFormDialog({
             <select
               id="issue-type"
               value={type}
-              disabled={editing}
-              aria-describedby={editing ? 'issue-type-hint' : undefined}
+              aria-describedby="issue-type-hint"
               onChange={(e) => setType(e.target.value as IssueType)}
             >
               {Object.entries(TYPE_LABELS).map(([value, label]) => (
@@ -270,11 +231,9 @@ function IssueFormDialog({
                 </option>
               ))}
             </select>
-            {editing && (
-              <p id="issue-type-hint" className="field-hint">
-                The type cannot be changed.
-              </p>
-            )}
+            <p id="issue-type-hint" className="field-hint">
+              The type cannot be changed later.
+            </p>
           </div>
           <div>
             <label htmlFor="issue-priority">Priority</label>
@@ -360,12 +319,7 @@ function IssueFormDialog({
               }}
               {...described('assignee', 'issue-assignee')}
             >
-              {canUnassign(role, userId, issue?.assignee?.id ?? null) && (
-                <option value="">Unassigned</option>
-              )}
-              {showSavedAssignee && (
-                <option value={savedAssignee.id}>{savedAssignee.name}</option>
-              )}
+              <option value="">Unassigned</option>
               {options.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.id === userId ? `${m.name} (you)` : m.name}
@@ -440,7 +394,7 @@ function IssueFormDialog({
             className="button button-primary"
             disabled={saving}
           >
-            {saving ? 'Saving...' : editing ? 'Save' : 'Create issue'}
+            {saving ? 'Saving...' : 'Create issue'}
           </button>
         </div>
       </form>

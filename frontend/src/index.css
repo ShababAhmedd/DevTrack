@@ -1293,8 +1293,7 @@ svg {
 }
 
 /* Space between the stacked cards of the project page (AGL-12) */
-.project-detail .card + .card,
-.issue-detail .card + .card {
+.project-detail .card + .card {
   margin-top: 16px;
 }
 
@@ -1346,21 +1345,18 @@ svg {
 .project-link,
 .project-detail h1,
 .issue-detail h1,
-.issue-fields dd,
 .project-about p,
 .person {
   overflow-wrap: anywhere;
 }
 
 .project-detail .page-header > div:first-child,
-.issue-detail .page-header > div:first-child,
 .projects-page .page-header > div:first-child {
   min-width: 0;
 }
 
 /* Buttons stay whole and wrap below the title on narrow screens. */
-.project-detail .page-header,
-.issue-detail .page-header {
+.project-detail .page-header {
   flex-wrap: wrap;
   gap: 12px;
 }
@@ -1387,14 +1383,12 @@ svg {
 
 /* Edit and Archive stay at the right of the title, whatever its length: the
    title block shrinks and wraps, the buttons never move below it. */
-.project-detail .page-header,
-.issue-detail .page-header {
+.project-detail .page-header {
   flex-wrap: nowrap;
   align-items: flex-start;
 }
 
-.project-detail .page-header > div:first-child,
-.issue-detail .page-header > div:first-child {
+.project-detail .page-header > div:first-child {
   flex: 1 1 0;
 }
 
@@ -1418,34 +1412,337 @@ svg {
   overflow-wrap: anywhere;
 }
 
-/* Issue detail page (AGL-15.1); its layout shares the .project-detail rules */
-.issue-detail h1 {
-  margin: 4px 0 0;
-}
-
-.issue-key {
+/* Issue detail page (AGL-15.1): fields are edited in place */
+.issue-top {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 12px 0 0;
+  gap: 12px;
+  margin: 16px 0 0;
   font-size: 0.875rem;
   color: var(--muted);
 }
 
-.issue-fields dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 16px 24px;
-  margin: 0;
+.type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
 }
 
-.issue-fields dt {
-  font-size: 0.8125rem;
+.type-chip[data-type='STORY'] svg {
+  color: #4ade80;
+}
+
+.type-chip[data-type='TASK'] svg {
+  color: #60a5fa;
+}
+
+.type-chip[data-type='BUG'] svg {
+  color: var(--danger);
+}
+
+.issue-title {
+  margin: 8px 0 16px;
+  font-size: 1.75rem;
+}
+
+/* The two columns of properties: icon and label, then the value. */
+.issue-props {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 48px;
+  margin: 8px 0 0;
+}
+
+.prop {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  align-items: center;
+  min-height: 40px;
+}
+
+.prop dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
-.issue-fields dd {
-  margin: 2px 0 0;
+.prop dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.avatar-small {
+  width: 24px;
+  height: 24px;
+  font-size: 0.6875rem;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-strong);
+  background-color: var(--surface-2);
+  border-radius: var(--radius-small);
+}
+
+.status-pill[data-status='IN_PROGRESS'] {
+  background-color: #1d4ed8;
+}
+
+.status-pill[data-status='IN_REVIEW'] {
+  color: var(--accent-ink);
+  background-color: var(--warning);
+}
+
+.status-pill[data-status='DONE'] {
+  color: var(--accent-ink);
+  background-color: #4ade80;
+}
+
+.status-pill[data-severity='MAJOR'] {
+  color: var(--warning);
+}
+
+.status-pill[data-severity='CRITICAL'],
+.status-pill[data-severity='BLOCKER'] {
+  color: var(--danger);
+}
+
+.priority-flag {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.priority-flag[data-priority='HIGH'] {
+  color: var(--warning);
+}
+
+.priority-flag[data-priority='HIGHEST'] {
+  color: var(--danger);
+}
+
+.priority-flag[data-priority='LOW'],
+.priority-flag[data-priority='LOWEST'] {
+  color: #60a5fa;
+}
+
+/* A value that looks like text until it is hovered: click it to change it. */
+.picker-button,
+.inline-text {
+  max-width: 100%;
+  padding: 4px 8px;
+  margin-left: -8px;
+  font: inherit;
+  color: var(--text-strong);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+}
+
+.picker-button:hover:not(:disabled),
+.inline-text:hover {
+  background-color: var(--surface-2);
+}
+
+.picker-button:focus-visible,
+.inline-text:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* The list a picker opens (AGL-15.1) */
+.picker {
+  position: relative;
+  max-width: 100%;
+}
+
+.picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  white-space: nowrap; /* "Unassigned", "Highest" never break */
+}
+
+.picker-button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.picker-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -8px;
+  z-index: 20;
+  width: 260px;
+  padding: 6px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  background-color: var(--input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+}
+
+.picker-search:focus-within {
+  border-color: var(--accent);
+}
+
+.picker-search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--text-strong);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+.picker-list {
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  outline: none;
+}
+
+.picker-option,
+.picker-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-small);
+}
+
+.picker-option {
+  cursor: pointer;
+}
+
+.picker-option.active {
+  background-color: var(--surface-2);
+}
+
+.picker-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.picker-check {
+  color: var(--text-strong);
+}
+
+.avatar-empty {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+}
+
+.severity-dot {
+  width: 10px;
+  height: 10px;
+  background-color: var(--muted);
+  border-radius: 50%;
+}
+
+.severity-dot[data-severity='MAJOR'] {
+  background-color: var(--warning);
+}
+
+.severity-dot[data-severity='CRITICAL'],
+.severity-dot[data-severity='BLOCKER'] {
+  background-color: var(--danger);
+}
+
+.inline-text {
+  display: block;
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inline-text-static {
+  cursor: default;
+}
+
+.inline-text-static:hover {
+  background: transparent;
+}
+
+.inline-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.inline-input {
+  width: 100%;
+  padding: 4px 8px;
+  margin-left: -8px;
+  font: inherit;
+  color: var(--text-strong);
+  background-color: var(--input);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-small);
+  outline: none;
+  resize: vertical;
+}
+
+.issue-section {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.issue-section h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.bug-block h3 {
+  margin: 16px 0 4px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .issue-props {
+    grid-template-columns: 1fr;
+  }
+
+  .prop {
+    grid-template-columns: 120px 1fr;
+  }
 }
 
 /* Bug-only fields of the issue form (AGL-15.1) */

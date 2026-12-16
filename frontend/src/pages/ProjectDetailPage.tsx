@@ -220,7 +220,6 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
       {dialog === 'issue' && (
         <IssueFormDialog
           projectKey={project.key}
-          issue={null}
           role={role}
           userId={userId}
           onClose={() => setDialog(null)}

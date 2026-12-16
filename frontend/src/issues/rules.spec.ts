@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Issue } from '../api/issues.ts';
 import type { Member } from '../api/projects.ts';
 import {
   assigneeOptions,
   canSetPoints,
   canUnassign,
   canWorkOnIssues,
-  formatDateTime,
-  hasChanged,
-  issueChanges,
+  isNewer,
   issueFormProblems,
   projectKeyOf,
   STORY_POINTS,
+  textProblem,
   type IssueFormValues,
 } from './rules.ts';
 
@@ -132,15 +130,6 @@ describe('projectKeyOf', () => {
   });
 });
 
-describe('formatDateTime', () => {
-  it('formats a date and time', () => {
-    expect(formatDateTime('2026-11-10T04:21:09Z')).toMatch(/Nov 2026/);
-  });
-  it('returns a value it cannot read unchanged', () => {
-    expect(formatDateTime('not a date')).toBe('not a date');
-  });
-});
-
 describe('canUnassign', () => {
   it('lets a manager or an admin clear any assignee', () => {
     expect(canUnassign('PROJECT_MANAGER', '1', '3')).toBe(true);
@@ -153,75 +142,24 @@ describe('canUnassign', () => {
   });
 });
 
-const savedBug = {
-  environment: 'Staging, Chrome 130',
-  stepsToReproduce: '1. Register twice',
-  expectedResult: 'Refused',
-  actualResult: 'Accepted',
-  severity: 'MAJOR' as const,
-};
-
-const issue: Issue = {
-  key: 'ECOM-125',
-  type: 'BUG',
-  title: 'Duplicate registration allowed',
-  description: '',
-  status: 'TO_DO',
-  priority: 'HIGH',
-  storyPoints: 3,
-  assignee: { id: '14', name: 'Karim' },
-  reporter: { id: '9', name: 'Hasan' },
-  sprint: null,
-  bug: savedBug,
-  version: 7,
-  createdAt: '2026-11-10T04:21:09Z',
-  updatedAt: '2026-11-10T04:21:09Z',
-};
-
-const unchanged = {
-  title: issue.title,
-  description: issue.description,
-  priority: issue.priority,
-  storyPoints: issue.storyPoints,
-  assigneeId: '14',
-  bug: savedBug,
-};
-
-describe('issueChanges', () => {
-  it('is empty when nothing changed', () => {
-    expect(issueChanges(issue, unchanged)).toEqual({});
+describe('textProblem', () => {
+  it('requires a value, spaces do not count', () => {
+    expect(textProblem('stepsToReproduce', '  ')).toBe(
+      'Steps to reproduce are required.',
+    );
+    expect(textProblem('actualResult', 'Accepted')).toBeUndefined();
   });
-  it('sends only the changed fields', () => {
-    expect(
-      issueChanges(issue, { ...unchanged, priority: 'LOW', title: 'New' }),
-    ).toEqual({ priority: 'LOW', title: 'New' });
-  });
-  it('sends null when points or the assignee are cleared', () => {
-    expect(
-      issueChanges(issue, {
-        ...unchanged,
-        storyPoints: null,
-        assigneeId: null,
-      }),
-    ).toEqual({ storyPoints: null, assigneeId: null });
-  });
-  it('sends only the bug fields that changed', () => {
-    expect(
-      issueChanges(issue, {
-        ...unchanged,
-        bug: { ...savedBug, severity: 'CRITICAL' },
-      }),
-    ).toEqual({ bug: { severity: 'CRITICAL' } });
-  });
-  it('sends no bug object for a story', () => {
-    const story = { ...issue, type: 'STORY' as const, bug: null };
-    expect(issueChanges(story, { ...unchanged, bug: null })).toEqual({});
+  it('limits title and environment only', () => {
+    expect(textProblem('title', 'a'.repeat(201))).toBeDefined();
+    expect(textProblem('environment', 'e'.repeat(256))).toBeDefined();
+    expect(textProblem('expectedResult', 'x'.repeat(5000))).toBeUndefined();
   });
 });
 
-describe('hasChanged', () => {
-  it('is true only when the version moved (SRS §5.4)', () => {
-    expect(hasChanged({ version: 7 }, { version: 7 })).toBe(false);
-    expect(hasChanged({ version: 7 }, { version: 8 })).toBe(true);
+describe('isNewer', () => {
+  it('is true only for a higher version (SRS §5.4)', () => {
+    expect(isNewer({ version: 7 }, { version: 7 })).toBe(false);
+    expect(isNewer({ version: 7 }, { version: 8 })).toBe(true);
+    expect(isNewer({ version: 8 }, { version: 7 })).toBe(false);
   });
 });

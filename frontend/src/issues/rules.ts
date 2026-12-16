@@ -2,9 +2,7 @@
 // so they are unit tested.
 
 import type {
-  BugDetails,
   Issue,
-  IssueChanges,
   IssueStatus,
   IssueType,
   Priority,
@@ -66,35 +64,65 @@ export type IssueFormErrors = Partial<
   Record<Exclude<keyof IssueFormValues, 'type'>, string>
 >;
 
-// The required-field checks of the issue form (FR-ISS-01, FR-BUG-01). The bug
-// fields are checked only for a Bug. Empty object = valid.
+// The text fields that must not be empty (FR-ISS-01, FR-BUG-01).
+export type TextField =
+  | 'title'
+  | 'environment'
+  | 'stepsToReproduce'
+  | 'expectedResult'
+  | 'actualResult';
+
+const REQUIRED: Record<TextField, string> = {
+  title: 'Title is required.',
+  environment: 'Environment is required.',
+  stepsToReproduce: 'Steps to reproduce are required.',
+  expectedResult: 'Expected result is required.',
+  actualResult: 'Actual result is required.',
+};
+
+const MAX: Partial<Record<TextField, number>> = {
+  title: ISSUE_TITLE_MAX,
+  environment: ENVIRONMENT_MAX,
+};
+
+// The check of one text field, used by the create form and by editing a field
+// in place on the issue page. undefined = valid.
+export function textProblem(
+  field: TextField,
+  value: string,
+): string | undefined {
+  const text = value.trim();
+  if (!text) {
+    return REQUIRED[field];
+  }
+  const max = MAX[field];
+  if (max !== undefined && text.length > max) {
+    return `Use at most ${max} characters.`;
+  }
+  return undefined;
+}
+
+// The required-field checks of the create form. The bug fields are checked
+// only for a Bug. Empty object = valid.
 export function issueFormProblems(values: IssueFormValues): IssueFormErrors {
+  const fields: TextField[] =
+    values.type === 'BUG'
+      ? [
+          'title',
+          'environment',
+          'stepsToReproduce',
+          'expectedResult',
+          'actualResult',
+        ]
+      : ['title'];
   const errors: IssueFormErrors = {};
-  const title = values.title.trim();
-  if (!title) {
-    errors.title = 'Title is required.';
-  } else if (title.length > ISSUE_TITLE_MAX) {
-    errors.title = `Use at most ${ISSUE_TITLE_MAX} characters.`;
+  for (const field of fields) {
+    const problem = textProblem(field, values[field]);
+    if (problem) {
+      errors[field] = problem;
+    }
   }
-  if (values.type !== 'BUG') {
-    return errors;
-  }
-  const environment = values.environment.trim();
-  if (!environment) {
-    errors.environment = 'Environment is required.';
-  } else if (environment.length > ENVIRONMENT_MAX) {
-    errors.environment = `Use at most ${ENVIRONMENT_MAX} characters.`;
-  }
-  if (!values.stepsToReproduce.trim()) {
-    errors.stepsToReproduce = 'Steps to reproduce are required.';
-  }
-  if (!values.expectedResult.trim()) {
-    errors.expectedResult = 'Expected result is required.';
-  }
-  if (!values.actualResult.trim()) {
-    errors.actualResult = 'Actual result is required.';
-  }
-  if (!values.severity) {
+  if (values.type === 'BUG' && !values.severity) {
     errors.severity = 'Severity is required.';
   }
   return errors;
@@ -135,50 +163,13 @@ export function canUnassign(
   );
 }
 
-// What the edit form holds when it is saved (values already trimmed).
-export interface IssueEdit {
-  title: string;
-  description: string;
-  priority: Priority;
-  storyPoints: number | null;
-  assigneeId: string | null;
-  // null for a Story or Task
-  bug: BugDetails | null;
-}
-
-// The PATCH body for an edit: only the fields that changed, and only the bug
-// fields that changed. An empty object means there is nothing to save.
-export function issueChanges(issue: Issue, edit: IssueEdit): IssueChanges {
-  const out: IssueChanges = {};
-  if (edit.title !== issue.title) out.title = edit.title;
-  if (edit.description !== issue.description) {
-    out.description = edit.description;
-  }
-  if (edit.priority !== issue.priority) out.priority = edit.priority;
-  if (edit.storyPoints !== issue.storyPoints) {
-    out.storyPoints = edit.storyPoints;
-  }
-  if (edit.assigneeId !== (issue.assignee?.id ?? null)) {
-    out.assigneeId = edit.assigneeId;
-  }
-  const saved = issue.bug;
-  if (saved && edit.bug) {
-    const bug = Object.fromEntries(
-      Object.entries(edit.bug).filter(
-        ([field, value]) => saved[field as keyof BugDetails] !== value,
-      ),
-    );
-    if (Object.keys(bug).length > 0) out.bug = bug;
-  }
-  return out;
-}
-
-// SRS §5.4: a refreshed issue replaces the one on screen only when it changed.
-export function hasChanged(
+// SRS §5.4: a refreshed issue replaces the one on screen only when it is newer.
+// An older answer (a check sent before a save finished) is ignored.
+export function isNewer(
   current: Pick<Issue, 'version'>,
   next: Pick<Issue, 'version'>,
 ): boolean {
-  return next.version !== current.version;
+  return next.version > current.version;
 }
 
 // Whether issues can be created or edited in the project. Every member may
@@ -192,19 +183,4 @@ export function canWorkOnIssues(project: Pick<Project, 'isArchived'>): boolean {
 export function projectKeyOf(issueKey: string): string {
   const dash = issueKey.lastIndexOf('-');
   return dash > 0 ? issueKey.slice(0, dash) : issueKey;
-}
-
-// "2026-11-10T04:21:09Z" → "10 Nov 2026, 10:21" in the viewer's time zone.
-export function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
