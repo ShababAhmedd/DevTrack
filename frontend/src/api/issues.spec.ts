@@ -47,11 +47,10 @@ describe('createIssue', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/projects/ECOM/issues');
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body as string)).toMatchObject({
-      type: 'BUG',
-      assigneeId: '14',
-      bug,
-    });
+    // the server reads the bug fields at the top level (AGL-14.1)
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ type: 'BUG', assigneeId: '14', ...bug });
+    expect(body).not.toHaveProperty('bug');
   });
   it('maps the assignee, points and archived refusals', async () => {
     const story = {

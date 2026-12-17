@@ -145,13 +145,15 @@ function issuePath(key: string): string {
 }
 
 // Creates a Story, Task or Bug; the server gives it the next key (BR-05).
+// The server takes the bug fields at the top level, not inside `bug`.
 export async function createIssue(
   projectKey: string,
   issue: NewIssue,
 ): Promise<Issue> {
+  const { bug, ...fields } = issue;
   const res = await call(`/projects/${encodeURIComponent(projectKey)}/issues`, {
     method: 'POST',
-    body: JSON.stringify(issue),
+    body: JSON.stringify({ ...fields, ...bug }),
   });
   return (await res.json()) as Issue;
 }
