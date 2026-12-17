@@ -40,6 +40,34 @@ export interface NewIssue {
   bug?: BugDetails | null;
 }
 
+export interface IssueRef {
+  id: string;
+  projectId: string;
+  isArchived: boolean;
+}
+
+export interface IssueDetail extends IssueView {
+  linkedBugs: { key: string; title: string }[];
+  affects: { key: string; title: string }[];
+}
+
+export interface ActivityItem {
+  id: string;
+  action: string;
+  field: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  actor: { id: string; name: string };
+  createdAt: Date;
+}
+
+export interface ActivityPage {
+  items: ActivityItem[];
+  total: number;
+  page: number;
+  size: number;
+}
+
 // What the API returns for one issue (SRS 5.3 example response).
 export interface IssueView {
   id: string;
@@ -183,6 +211,127 @@ export class IssuesService {
     return this.view(created.id);
   }
 
+  // BR-03, FR-PRJ-04: finds an issue by its key ("ECOM-101") for the caller.
+  // A bad key, an unknown issue and an issue in a project the caller is not a
+  // member of all give the same 404, so nothing leaks. Admins see every project.
+  async findAccessible(issueKey: string, actor: AuthUser): Promise<IssueRef> {
+    const m = /^([A-Za-z]{2,10})-([1-9]\d{0,8})$/.exec(issueKey);
+    if (!m) {
+      throw issueNotFound();
+    }
+    const rows = await this.db.query<{
+      id: string;
+      project_id: string;
+      is_archived: boolean;
+    }>(
+      `SELECT i.id, i.project_id, p.is_archived
+         FROM issues i JOIN projects p ON p.id = i.project_id
+        WHERE upper(p.key) = upper($1) AND i.number = $2
+          AND ($4::boolean OR EXISTS (SELECT 1 FROM project_members pm
+                                       WHERE pm.project_id = p.id AND pm.user_id = $3))`,
+      [m[1], Number(m[2]), actor.id, actor.role === 'ADMIN'],
+    );
+    if (rows.length === 0) {
+      throw issueNotFound();
+    }
+    return {
+      id: rows[0].id,
+      projectId: rows[0].project_id,
+      isArchived: rows[0].is_archived,
+    };
+  }
+
+  // GET /issues/{key} (FR-ISS-07): the issue with its bug links.
+  async detail(issueKey: string, actor: AuthUser): Promise<IssueDetail> {
+    const ref = await this.findAccessible(issueKey, actor);
+    const issue = await this.view(ref.id);
+    // FR-BUG-02: a Story lists its bugs; a Bug lists the stories it affects.
+    const links = await this.db.query<{
+      key: string;
+      title: string;
+      side: string;
+    }>(
+      `SELECT p.key || '-' || o.number AS key, o.title, 'bug' AS side
+         FROM issue_links l JOIN issues o ON o.id = l.bug_id
+         JOIN projects p ON p.id = o.project_id
+        WHERE l.story_id = $1
+       UNION ALL
+       SELECT p.key || '-' || o.number, o.title, 'story'
+         FROM issue_links l JOIN issues o ON o.id = l.story_id
+         JOIN projects p ON p.id = o.project_id
+        WHERE l.bug_id = $1
+       ORDER BY 1`,
+      [ref.id],
+    );
+    return {
+      ...issue,
+      linkedBugs: links
+        .filter((l) => l.side === 'bug')
+        .map(({ key, title }) => ({ key, title })),
+      affects: links
+        .filter((l) => l.side === 'story')
+        .map(({ key, title }) => ({ key, title })),
+    };
+  }
+
+  // GET /issues/{key}/activity (FR-ACT-01): who changed what and when, oldest
+  // first, page and size as in every list (SRS 5.3).
+  async activity(
+    issueKey: string,
+    actor: AuthUser,
+    page: number,
+    size: number,
+  ): Promise<ActivityPage> {
+    const ref = await this.findAccessible(issueKey, actor);
+    const rows = await this.db.query<{
+      id: string;
+      action: string;
+      field: string | null;
+      old_value: string | null;
+      new_value: string | null;
+      actor_id: string;
+      actor_name: string;
+      created_at: Date;
+      total: string;
+    }>(
+      `SELECT a.id, a.action, a.field, a.old_value, a.new_value,
+              u.id AS actor_id, u.full_name AS actor_name, a.created_at,
+              count(*) OVER () AS total
+         FROM activities a JOIN users u ON u.id = a.actor_id
+        WHERE a.entity_type = 'ISSUE' AND a.entity_id = $1
+        ORDER BY a.created_at, a.id
+        LIMIT $2 OFFSET $3`,
+      [ref.id, size, (page - 1) * size],
+    );
+    let total = rows.length > 0 ? Number(rows[0].total) : 0;
+    if (rows.length === 0 && page > 1) {
+      // Past the last page: still report the real total.
+      total = Number(
+        (
+          await this.db.query<{ n: string }>(
+            `SELECT count(*) AS n FROM activities
+              WHERE entity_type = 'ISSUE' AND entity_id = $1`,
+            [ref.id],
+          )
+        )[0].n,
+      );
+    }
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        action: r.action,
+        field: r.field,
+        oldValue: r.old_value,
+        newValue: r.new_value,
+        actor: { id: r.actor_id, name: r.actor_name },
+        createdAt: r.created_at,
+      })),
+      total,
+      page,
+      size,
+    };
+  }
+
   // One issue with names, sprint and bug details (FR-ISS-07).
   async view(issueId: string): Promise<IssueView> {
     const rows = await this.db.query<ViewRow>(
@@ -205,11 +354,7 @@ export class IssuesService {
       [issueId],
     );
     if (rows.length === 0) {
-      throw new NotFoundException({
-        statusCode: 404,
-        code: 'NOT_FOUND',
-        message: 'Issue not found.',
-      });
+      throw issueNotFound();
     }
     return toView(rows[0]);
   }
@@ -271,6 +416,14 @@ function toView(row: ViewRow): IssueView {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+export function issueNotFound(): NotFoundException {
+  return new NotFoundException({
+    statusCode: 404,
+    code: 'NOT_FOUND',
+    message: 'Issue not found.',
+  });
 }
 
 function forbidden(message: string): ForbiddenException {

@@ -57,16 +57,24 @@ const ids = {
 };
 
 // The values that go into a path. "unknown" puts ids that do not exist everywhere.
-type Ids = { key: string; issue: string; sprint: string; user: string };
+type Ids = {
+  key: string;
+  issue: string;
+  issueKey: string;
+  sprint: string;
+  user: string;
+};
 const idsOfA = (): Ids => ({
   key: ids.keyA,
   issue: ids.issueA,
+  issueKey: `${ids.keyA}-1`, // makeIssue gives number 1
   sprint: ids.sprintA,
   user: ids.users.memberA,
 });
 const unknownIds = (): Ids => ({
   key: UNKNOWN_KEY,
   issue: UNKNOWN_ID,
+  issueKey: `${UNKNOWN_KEY}-1`,
   sprint: UNKNOWN_ID,
   user: UNKNOWN_ID,
 });
@@ -104,10 +112,17 @@ const RULES: Rule[] = [
     ok: 201,
     body: () => ({ type: 'TASK', title: 'Made by an outsider' }),
   },
-  { tc: '07', route: `GET ${API}/projects/:key/issues/:issueId`, ok: 200 },
+  // SRS 5.3: one issue is addressed by its key, /issues/{key} (AGL-14.2).
+  { tc: '07', route: `GET ${API}/issues/:key`, ok: 200 },
+  { tc: '17', route: `GET ${API}/issues/:key/activity`, ok: 200 },
+  // FR-ACT-02: history cannot be changed; a member gets 405, an outsider 404.
+  { tc: '18', route: `PATCH ${API}/issues/:key/activity`, ok: 405 },
+  { tc: '18', route: `PATCH ${API}/issues/:key/activity/:id`, ok: 405 },
+  { tc: '19', route: `DELETE ${API}/issues/:key/activity`, ok: 405 },
+  { tc: '19', route: `DELETE ${API}/issues/:key/activity/:id`, ok: 405 },
   {
     tc: '08',
-    route: `PATCH ${API}/projects/:key/issues/:issueId`,
+    route: `PATCH ${API}/issues/:key`,
     ok: 200,
     body: () => ({ title: 'Changed by an outsider' }),
   },
@@ -168,11 +183,14 @@ const NOT_IN_A_PROJECT = [
 
 // Puts the values into a route path: ":key" -> "MABCDEF", and so on.
 function fill(path: string, to: Ids): string {
+  // In /issues/{key} routes the key is an issue key, e.g. "MABCDEF-1" (SRS 5.3).
+  const key = path.startsWith(`${API}/issues/`) ? to.issueKey : to.key;
   return path
-    .replace(':key', to.key)
+    .replace(':key', key)
     .replace(':issueId', to.issue)
     .replace(':sprintId', to.sprint)
-    .replace(':userId', to.user);
+    .replace(':userId', to.user)
+    .replace(':id', to.issue);
 }
 
 describe('Project membership and ID tampering (e2e)', () => {
@@ -458,16 +476,16 @@ describe('Project membership and ID tampering (e2e)', () => {
   const TAMPERS: Tamper[] = [
     {
       tc: '20',
-      what: "B's issue under A's URL (read)",
-      route: `GET ${API}/projects/:key/issues/:issueId`,
-      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueB}`,
+      what: "B's issue key read by A's manager",
+      route: `GET ${API}/issues/:key`,
+      path: () => `${API}/issues/${ids.keyB}-1`,
       expect: 'refused',
     },
     {
       tc: '21',
-      what: "B's issue under A's URL (edit)",
-      route: `PATCH ${API}/projects/:key/issues/:issueId`,
-      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueB}`,
+      what: "B's issue key edited by A's manager",
+      route: `PATCH ${API}/issues/:key`,
+      path: () => `${API}/issues/${ids.keyB}-1`,
       body: () => ({ title: 'Tampered' }),
       expect: 'refused',
     },
@@ -518,8 +536,8 @@ describe('Project membership and ID tampering (e2e)', () => {
     {
       tc: '27',
       what: "projectId of B in the body of an edit of A's issue",
-      route: `PATCH ${API}/projects/:key/issues/:issueId`,
-      path: () => `${API}/projects/${ids.keyA}/issues/${ids.issueA}`,
+      route: `PATCH ${API}/issues/:key`,
+      path: () => `${API}/issues/${ids.keyA}-1`,
       body: () => ({ title: 'Edited', projectId: ids.projectB }),
       expect: 'ignored',
     },
