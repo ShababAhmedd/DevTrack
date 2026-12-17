@@ -106,6 +106,10 @@ const TESTED_ELSEWHERE = [
   'POST /api/v1/auth/logout', // auth-session
   'POST /api/v1/projects/:key/members', // projects-members
   'DELETE /api/v1/projects/:key/members/:userId', // projects-members
+  // issues-create: every role, a non-member, an admin non-member and no token.
+  // Kept out of RULES because each call leaves an issue and activity rows that
+  // this file's clean-up cannot remove.
+  'POST /api/v1/projects/:key/issues',
   'GET /api/v1/access-check/any', // auth-roles
   'GET /api/v1/access-check/manager', // auth-roles
   'GET /api/v1/access-check/admin', // auth-roles
