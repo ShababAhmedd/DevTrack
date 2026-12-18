@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import type { AuthUser } from '../auth/jwt-auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -13,6 +14,7 @@ import {
 } from '../projects/project-access.js';
 import {
   recordActivity,
+  recordIssueChanges,
   type IssueStatus,
   type Priority,
   type TxQuery,
@@ -38,6 +40,25 @@ export interface NewIssue {
   storyPoints?: number | null;
   assigneeId?: string | null;
   bug?: BugDetails | null;
+}
+
+// PATCH /issues/{key}: only the fields that were sent (SRS 2.2 step 1).
+export interface IssueChanges {
+  title?: string;
+  description?: string;
+  priority?: Priority;
+  storyPoints?: number | null;
+  assigneeId?: string | null;
+  bug?: Partial<BugDetails>;
+}
+
+// One change made after the version the client edited (409 VERSION_CONFLICT).
+export interface ChangedField {
+  field: string;
+  from: string | null;
+  to: string | null;
+  by: { id: string; name: string };
+  at: Date;
 }
 
 export interface IssueRef {
@@ -332,6 +353,243 @@ export class IssuesService {
     };
   }
 
+  // PATCH /issues/{key} (FR-ISS-02, 04, 05; SRS 2.2). The caller must be a
+  // member (404 otherwise, BR-03). Everything happens in one transaction: the
+  // issue row is locked, its version compared with If-Match, the changed fields
+  // saved with version + 1, and one activity row written per tracked field.
+  // A stale version changes nothing and gets 409 with the current issue.
+  async update(
+    issueKey: string,
+    expectedVersion: number,
+    changes: IssueChanges,
+    actor: AuthUser,
+  ): Promise<IssueView> {
+    const ref = await this.findAccessible(issueKey, actor);
+    if (ref.isArchived) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'PROJECT_ARCHIVED',
+        message: 'This project is archived and read-only.',
+      });
+    }
+
+    const stale = await this.db.transaction(async (query) => {
+      const rows = await query<EditRow>(
+        `SELECT i.type, i.status, i.priority, i.story_points, i.assignee_id,
+                i.title, i.description, i.version,
+                (SELECT si.sprint_id FROM sprint_issues si
+                  WHERE si.issue_id = i.id AND si.is_open AND si.removed_at IS NULL
+                  LIMIT 1) AS sprint_id
+           FROM issues i WHERE i.id = $1 FOR UPDATE`,
+        [ref.id],
+      );
+      const cur = rows[0];
+      if (cur.version !== expectedVersion) {
+        return cur.version; // answered with 409 after the rollback
+      }
+
+      if (changes.bug && cur.type !== 'BUG') {
+        const fields = Object.keys(changes.bug);
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: 'VALIDATION_FAILED',
+          field: fields[0],
+          fields,
+          message: fields.map((f) => `${f} is only for a bug`),
+        });
+      }
+
+      // Only the values that really differ count as changes.
+      const title = pick(changes.title, cur.title);
+      const description = pick(changes.description, cur.description);
+      const priority = pick(changes.priority, cur.priority);
+      const storyPoints = pick(changes.storyPoints, cur.story_points);
+      const assigneeId = pick(changes.assigneeId, cur.assignee_id);
+
+      // SRS 1.3: only a project manager or admin sets story points; a team
+      // member assigns only themselves, or takes themselves off (Q4).
+      if (actor.role === 'TEAM_MEMBER') {
+        if (storyPoints !== cur.story_points) {
+          throw forbidden(
+            'Only a project manager or an admin sets story points.',
+          );
+        }
+        if (
+          assigneeId !== cur.assignee_id &&
+          assigneeId !== actor.id &&
+          !(assigneeId === null && cur.assignee_id === actor.id)
+        ) {
+          throw forbidden(
+            'A team member may assign an issue only to themselves.',
+          );
+        }
+      }
+      // BR-06, FR-ISS-04: the new assignee must be a member (row locked).
+      if (assigneeId !== null && assigneeId !== cur.assignee_id) {
+        await assertAssignableMember(query, ref.projectId, assigneeId);
+      }
+
+      const bugChanged = await this.bugDiffers(query, ref.id, changes.bug);
+      const issueChanged =
+        title !== cur.title ||
+        description !== cur.description ||
+        priority !== cur.priority ||
+        storyPoints !== cur.story_points ||
+        assigneeId !== cur.assignee_id;
+      if (!issueChanged && !bugChanged) {
+        return null; // nothing to save: same version, no history
+      }
+
+      const updated = await query(
+        `UPDATE issues
+            SET title = $3, description = $4, priority = $5, story_points = $6,
+                assignee_id = $7, version = version + 1, updated_at = now()
+          WHERE id = $1 AND version = $2
+          RETURNING version`,
+        [
+          ref.id,
+          expectedVersion,
+          title,
+          description,
+          priority,
+          storyPoints,
+          assigneeId,
+        ],
+      );
+      if (updated.length === 0) {
+        return cur.version; // cannot happen while the row is locked; kept as a guard
+      }
+      if (bugChanged && changes.bug) {
+        const b = changes.bug;
+        await query(
+          `UPDATE bug_details
+              SET environment = COALESCE($2, environment),
+                  steps_to_reproduce = COALESCE($3, steps_to_reproduce),
+                  expected_result = COALESCE($4, expected_result),
+                  actual_result = COALESCE($5, actual_result),
+                  severity = COALESCE($6::severity, severity)
+            WHERE issue_id = $1`,
+          [
+            ref.id,
+            b.environment ?? null,
+            b.stepsToReproduce ?? null,
+            b.expectedResult ?? null,
+            b.actualResult ?? null,
+            b.severity ?? null,
+          ],
+        );
+      }
+      // FR-ACT-01, FR-ISS-04: one row per changed tracked field, same transaction.
+      await recordIssueChanges(query, {
+        projectId: ref.projectId,
+        issueId: ref.id,
+        actorId: actor.id,
+        before: {
+          assigneeId: cur.assignee_id,
+          status: cur.status,
+          priority: cur.priority,
+          storyPoints: cur.story_points,
+          sprintId: cur.sprint_id,
+        },
+        after: {
+          assigneeId,
+          status: cur.status,
+          priority,
+          storyPoints,
+          sprintId: cur.sprint_id,
+        },
+      });
+      return null;
+    });
+
+    const issue = await this.view(ref.id);
+    if (stale !== null) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'VERSION_CONFLICT',
+        message: `${issue.key} is now at version ${issue.version}; you sent version ${expectedVersion}.`,
+        current: issue,
+        changedSince: await this.changedSince(
+          ref.id,
+          issue.version - expectedVersion,
+        ),
+      });
+    }
+    return issue;
+  }
+
+  // True when a sent bug field differs from what is saved.
+  private async bugDiffers(
+    query: TxQuery,
+    issueId: string,
+    bug: Partial<BugDetails> | undefined,
+  ): Promise<boolean> {
+    if (!bug) return false;
+    const rows = await query<{
+      environment: string;
+      steps_to_reproduce: string;
+      expected_result: string;
+      actual_result: string;
+      severity: Severity;
+    }>(
+      `SELECT environment, steps_to_reproduce, expected_result, actual_result, severity
+         FROM bug_details WHERE issue_id = $1 FOR UPDATE`,
+      [issueId],
+    );
+    if (rows.length === 0) return true;
+    const b = rows[0];
+    return (
+      (bug.environment !== undefined && bug.environment !== b.environment) ||
+      (bug.stepsToReproduce !== undefined &&
+        bug.stepsToReproduce !== b.steps_to_reproduce) ||
+      (bug.expectedResult !== undefined &&
+        bug.expectedResult !== b.expected_result) ||
+      (bug.actualResult !== undefined &&
+        bug.actualResult !== b.actual_result) ||
+      (bug.severity !== undefined && bug.severity !== b.severity)
+    );
+  }
+
+  // The tracked changes (FR-ACT-01) of the last `updates` saves, oldest first.
+  // One save writes its rows in one transaction, so they share created_at.
+  // Title, description and bug field edits have no history rows: the client
+  // sees those in `current`. When versions were skipped by such edits, this
+  // may also list an older save; it is a hint for the user, not an audit.
+  private async changedSince(
+    issueId: string,
+    updates: number,
+  ): Promise<ChangedField[]> {
+    if (updates <= 0) return [];
+    const rows = await this.db.query<{
+      field: string;
+      old_value: string | null;
+      new_value: string | null;
+      actor_id: string;
+      actor_name: string;
+      created_at: Date;
+    }>(
+      `WITH saves AS (
+         SELECT DISTINCT created_at FROM activities
+          WHERE entity_type = 'ISSUE' AND entity_id = $1 AND action = 'FIELD_CHANGED'
+          ORDER BY created_at DESC LIMIT $2)
+       SELECT a.field, a.old_value, a.new_value, u.id AS actor_id,
+              u.full_name AS actor_name, a.created_at
+         FROM activities a JOIN users u ON u.id = a.actor_id
+        WHERE a.entity_type = 'ISSUE' AND a.entity_id = $1
+          AND a.action = 'FIELD_CHANGED'
+          AND a.created_at IN (SELECT created_at FROM saves)
+        ORDER BY a.created_at, a.id`,
+      [issueId, updates],
+    );
+    return rows.map((r) => ({
+      field: r.field,
+      from: r.old_value,
+      to: r.new_value,
+      by: { id: r.actor_id, name: r.actor_name },
+      at: r.created_at,
+    }));
+  }
+
   // One issue with names, sprint and bug details (FR-ISS-07).
   async view(issueId: string): Promise<IssueView> {
     const rows = await this.db.query<ViewRow>(
@@ -358,6 +616,23 @@ export class IssuesService {
     }
     return toView(rows[0]);
   }
+}
+
+interface EditRow {
+  type: IssueType;
+  status: IssueStatus;
+  priority: Priority;
+  story_points: number | null;
+  assignee_id: string | null;
+  title: string;
+  description: string;
+  version: number;
+  sprint_id: string | null;
+}
+
+// The sent value, or the current one when the field was not sent.
+function pick<T>(sent: T | undefined, current: T): T {
+  return sent === undefined ? current : sent;
 }
 
 interface ViewRow {

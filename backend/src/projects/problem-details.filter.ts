@@ -17,6 +17,7 @@ const TITLES: Record<number, string> = {
   405: 'Method Not Allowed',
   409: 'Conflict',
   422: 'Unprocessable Entity',
+  428: 'Precondition Required',
   500: 'Internal Server Error',
 };
 

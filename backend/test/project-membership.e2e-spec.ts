@@ -209,13 +209,35 @@ describe('Project membership and ID tampering (e2e)', () => {
 
   const db = () => testDb(app);
 
-  function send(caller: Caller, route: string, path: string, body?: object) {
+  async function send(
+    caller: Caller,
+    route: string,
+    path: string,
+    body?: object,
+  ) {
     const verb = route.split(' ')[0].toLowerCase() as
       'get' | 'post' | 'patch' | 'put' | 'delete';
-    return request(app.getHttpServer())
+    const req = request(app.getHttpServer())
       [verb](path)
-      .set('Authorization', `Bearer ${tokens[caller]}`)
-      .send(body);
+      .set('Authorization', `Bearer ${tokens[caller]}`);
+    // FR-ISS-02: an issue edit needs If-Match with the issue's current version,
+    // so the row tests access, not a missing or stale version.
+    if (route === `PATCH ${API}/issues/:key`) {
+      req.set('If-Match', `"${await issueVersion(path)}"`);
+    }
+    return req.send(body);
+  }
+
+  // The version of the issue in an /issues/{key} path (1 when there is none).
+  async function issueVersion(path: string): Promise<number> {
+    const m = /\/issues\/([A-Z]+)-(\d+)$/.exec(path);
+    if (!m) return 1;
+    const rows = await db().query<{ version: number }>(
+      `SELECT i.version FROM issues i JOIN projects p ON p.id = i.project_id
+        WHERE p.key = $1 AND i.number = $2`,
+      [m[1], Number(m[2])],
+    );
+    return rows[0]?.version ?? 1;
   }
 
   const answer = (res: request.Response) => ({
