@@ -113,6 +113,8 @@ const TESTED_ELSEWHERE = [
   // issues-view: every role, a non-member, an admin non-member and no token.
   'GET /api/v1/issues/:key',
   'GET /api/v1/issues/:key/activity',
+  // issues-update: every role, a non-member, an admin non-member and no token.
+  'PATCH /api/v1/issues/:key',
   // issues-view: 405 for every role (FR-ACT-02).
   'PATCH /api/v1/issues/:key/activity',
   'PATCH /api/v1/issues/:key/activity/:id',
