@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpException,
   Param,
   Patch,
@@ -24,7 +25,12 @@ import {
 } from '../projects/project-access.js';
 import { CreateIssueDto } from './dto/create-issue.dto.js';
 import { PageDto } from './dto/page.dto.js';
-import { parseNewIssue } from './issue-input.js';
+import { UpdateIssueDto } from './dto/update-issue.dto.js';
+import {
+  parseIfMatch,
+  parseIssueChanges,
+  parseNewIssue,
+} from './issue-input.js';
 import {
   IssuesService,
   type ActivityPage,
@@ -79,6 +85,30 @@ export class IssuesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<IssueDetail> {
     const issue = await this.issues.detail(key, req.user);
+    res.set('ETag', `"${issue.version}"`);
+    return issue;
+  }
+
+  // FR-ISS-02, 04, 05 (SRS 2.2): any member edits an issue with
+  // If-Match: "<version>". Missing If-Match gives 428, a stale version 409
+  // VERSION_CONFLICT with the current issue; nothing is overwritten.
+  // 200 with the saved issue; ETag carries the new version.
+  @Patch(':key')
+  @Roles('ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER')
+  async update(
+    @Param('key') key: string,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() dto: UpdateIssueDto,
+    @Req() req: AuthedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<IssueView> {
+    // A non-member gets 404 before anything else (BR-03).
+    await this.issues.findAccessible(key, req.user);
+    const version = parseIfMatch(ifMatch);
+    const changes = parseIssueChanges(
+      dto as unknown as Record<string, unknown>,
+    );
+    const issue = await this.issues.update(key, version, changes, req.user);
     res.set('ETag', `"${issue.version}"`);
     return issue;
   }
