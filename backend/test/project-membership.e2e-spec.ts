@@ -20,9 +20,8 @@ import { createTestApp } from './utils/test-app.js';
 // accident (a missing route also answers 404). A skipped row is NOT verified.
 //
 // Row status after AGL-14 (AGL-14.5):
-// - Real routes, running: 06 create issue, 07 view issue, 17 to 19 history,
-//   tamper rows 20 and 26 (AGL-14.1, 14.2). Edit issue 08 and tamper rows 21
-//   and 27 run once AGL-14.3 (PATCH /issues/{key}) is in.
+// - Real routes, running: 06 create issue, 07 view issue, 08 edit issue,
+//   17 to 19 history, tamper rows 20, 21, 26 and 27 (AGL-14.1 to 14.3).
 // - Still a guess, skipped until their story builds them:
 //   05 issue list: the SRS route is GET /issues?project= (FR-ISS-06, search).
 //   09, 10 and tamper 22 comments. 11 to 14 and tamper 23 to 25 sprints.
