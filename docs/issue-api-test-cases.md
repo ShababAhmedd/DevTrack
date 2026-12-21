@@ -61,6 +61,7 @@ Labels used in this file:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Dec 18, 2026 | Staging, deployed from master 92c283a (AGL-14.1 and AGL-14.2 merged), Node script (run-14.4-staging.mjs); 14 re-checked with recheck-14-and-11.4-21.mjs | 16 (01 to 16) | 0 | 9 (17 to 25: wait for AGL-14.3, PR #106) | None | QA 2 · Sanzida Khan Mitu |
 | 2 | Dec 21, 2026 | Staging, deployed from master 9777a24 (AGL-14.3, PR #106, merged), same Node script (run-14.4-staging.mjs); projects QAISSSDH and QAISASDH | 25 (01 to 25) | 0 | 0 | None | QA 2 · Sanzida Khan Mitu |
+| 3 | Dec 21, 2026 | Staging, deployed from master 9777a24 (AGL-14.3, PR #106, merged), same script, run again for TC-AGL-13.2-10; projects QAISSJXK and QAISAJXK | 25 (01 to 25) | 0 | 0 | None | QA 2 · Sanzida Khan Mitu |
 
 **Current total (latest result per case): 25 pass, 0 fail, 0 not run, 25 cases.**
 

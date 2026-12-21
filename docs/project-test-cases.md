@@ -84,6 +84,7 @@ Labels used in this file:
 | 3 | Dec 11, 2026 | Staging, deployed from master 6376d25 (AGL-12 project screens merged), by hand in Edge | 5 (41 to 45) | 0 | 3 (21, 31, 39: Not run (out of sprint), need the issue routes of AGL-14) | None | QA 2 · Sanzida Khan Mitu |
 | 4 | Dec 18, 2026 | Staging, deployed from master 92c283a (AGL-14.1 and AGL-14.2 merged), Node script of AGL-14.4 (run-14.4-staging.mjs) | 2 (21, 39) | 0 | 1 (31: needs the issue edit route, AGL-14.3, PR #106) | None | QA 2 · Sanzida Khan Mitu |
 | 5 | Dec 21, 2026 | Staging, deployed from master 9777a24 (AGL-14.3, PR #106, merged), Node script of AGL-14.4 (run 2). 31 used the archived project QAISASDH made by that script. 21 and 39 also passed again | 1 (31) | 0 | 0 | None | QA 2 · Sanzida Khan Mitu |
+| 6 | Dec 21, 2026 | Staging, deployed from master 9777a24 (AGL-14.3, PR #106, merged), Node script of AGL-14.4 (run 3), projects QAISSJXK and QAISAJXK | 3 (21, 31, 39, again) | 0 | 0 | None | QA 2 · Sanzida Khan Mitu |
 
 Run 4 ran case 39 in the AGL-14.4 test project QAISSUKF (made fresh, Karim a member) instead of QAPRJA, whose members earlier runs changed. The steps are the same.
 
