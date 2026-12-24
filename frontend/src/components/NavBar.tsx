@@ -6,7 +6,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { NavLink } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import { menusFor } from '../auth/roles.ts';
 import { useSession } from '../auth/useSession.ts';
 import Brand from './Brand.tsx';
@@ -23,6 +23,9 @@ const ICONS: Record<string, LucideIcon> = {
 // Signed out: a top bar with a Sign in link.
 function NavBar() {
   const { role, name, mustResetPassword, loading } = useSession();
+  const { pathname } = useLocation();
+  // AGL-15.1: an issue page (/issues/ECOM-101) belongs to Projects.
+  const inIssue = pathname.startsWith('/issues/');
   // No menus until the temporary password is replaced (AGL-08.4).
   const items = mustResetPassword ? [] : menusFor(role);
 
@@ -50,6 +53,27 @@ function NavBar() {
           </p>
           {items.map((item) => {
             const Icon = ICONS[item.path] ?? FolderKanban;
+            const content = (
+              <>
+                <Icon size={18} aria-hidden="true" />
+                <span className="sidebar-label">{item.label}</span>
+              </>
+            );
+            // NavLink marks only its own route as current, so an issue page
+            // marks Projects itself.
+            if (inIssue && item.path === '/projects') {
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className="sidebar-link active"
+                  aria-current="page"
+                  title={item.label}
+                >
+                  {content}
+                </Link>
+              );
+            }
             return (
               <NavLink
                 key={item.path}
@@ -57,8 +81,7 @@ function NavBar() {
                 className="sidebar-link"
                 title={item.label}
               >
-                <Icon size={18} aria-hidden="true" />
-                <span className="sidebar-label">{item.label}</span>
+                {content}
               </NavLink>
             );
           })}
