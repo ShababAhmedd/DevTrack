@@ -16,12 +16,16 @@ import { createTestApp } from './utils/test-app.js';
 // changes nothing.
 //
 // The project and member rows use the real AGL-11 routes (projects by key).
-// The issue, comment and sprint rows are a guess from the SRS: those routes
-// come with AGL-14 and later. A row whose route is not in the app yet is
-// skipped, so it can never pass by accident (a missing route also answers 404).
-// A skipped row is NOT verified: AGL-34.4 is only complete for those routes
-// once AGL-14 builds them and the rows run and pass.
-// TODO(AGL-14): when a guessed route is built, make its path match the real one.
+// A row whose route is not in the app yet is skipped, so it can never pass by
+// accident (a missing route also answers 404). A skipped row is NOT verified.
+//
+// Row status after AGL-14 (AGL-14.5):
+// - Real routes, running: 06 create issue, 07 view issue, 08 edit issue,
+//   17 to 19 history, tamper rows 20, 21, 26 and 27 (AGL-14.1 to 14.3).
+// - Still a guess, skipped until their story builds them:
+//   05 issue list: the SRS route is GET /issues?project= (FR-ISS-06, search).
+//   09, 10 and tamper 22 comments. 11 to 14 and tamper 23 to 25 sprints.
+// TODO: when one of these routes is built, make its path match the real one.
 
 const API = '/api/v1';
 const PREFIX = 'membership-';
@@ -105,6 +109,7 @@ const RULES: Rule[] = [
     // memberA is already in A, so the manager's call adds nobody new.
     body: () => ({ userIds: [ids.users.memberA] }),
   },
+  // Guess. SRS 5.3 lists issues at GET /issues?project= (FR-ISS-06, search).
   { tc: '05', route: `GET ${API}/projects/:key/issues`, ok: 200 },
   {
     tc: '06',
