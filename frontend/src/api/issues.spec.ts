@@ -91,23 +91,40 @@ describe('getIssue', () => {
 });
 
 describe('updateIssue', () => {
-  it('sends PATCH with only the changes', async () => {
+  it('sends PATCH with only the changes and If-Match', async () => {
     fetchMock.mockResolvedValue(reply(200, { key: 'ECOM-101', version: 8 }));
-    const issue = await updateIssue('ECOM-101', { priority: 'LOW' });
+    const issue = await updateIssue('ECOM-101', 7, { priority: 'LOW' });
     expect(issue.version).toBe(8);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/issues/ECOM-101');
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe('PATCH');
+    expect(new Headers(init.headers).get('If-Match')).toBe('"7"');
     expect(init.body).toBe(JSON.stringify({ priority: 'LOW' }));
   });
-  it('403 becomes forbidden, other errors server', async () => {
+  it('sends bug fields at the top level (AGL-14.3)', async () => {
+    fetchMock.mockResolvedValue(reply(200, { key: 'ECOM-23', version: 3 }));
+    await updateIssue('ECOM-23', 2, { bug: { severity: 'CRITICAL' } });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(init.body as string)).toEqual({ severity: 'CRITICAL' });
+  });
+  it('maps forbidden, conflict, archived and server', async () => {
     fetchMock.mockResolvedValueOnce(reply(403, { code: 'FORBIDDEN_ROLE' }));
     expect(
-      (await errorOf(updateIssue('ECOM-101', { storyPoints: 5 }))).kind,
+      (await errorOf(updateIssue('ECOM-101', 1, { storyPoints: 5 }))).kind,
     ).toBe('forbidden');
-    fetchMock.mockResolvedValueOnce(reply(500));
-    expect((await errorOf(updateIssue('ECOM-101', { title: 'x' }))).kind).toBe(
-      'server',
+    fetchMock.mockResolvedValueOnce(reply(409, { code: 'VERSION_CONFLICT' }));
+    const conflict = await errorOf(updateIssue('ECOM-101', 1, { title: 'x' }));
+    expect(conflict.kind).toBe('conflict');
+    expect(conflict.message).toBe(
+      'Someone else changed this issue; try again.',
     );
+    fetchMock.mockResolvedValueOnce(reply(409, { code: 'PROJECT_ARCHIVED' }));
+    expect(
+      (await errorOf(updateIssue('ECOM-101', 1, { title: 'x' }))).kind,
+    ).toBe('archived');
+    fetchMock.mockResolvedValueOnce(reply(500));
+    expect(
+      (await errorOf(updateIssue('ECOM-101', 1, { title: 'x' }))).kind,
+    ).toBe('server');
   });
 });

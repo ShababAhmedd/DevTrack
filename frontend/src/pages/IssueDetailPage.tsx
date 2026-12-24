@@ -15,7 +15,7 @@ import {
   UserPen,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   getIssue,
@@ -148,6 +148,11 @@ function IssueDetail({ issueKey: key }: { issueKey: string }) {
   const [saving, setSaving] = useState(false);
   const editing = openFields > 0;
   const [error, setError] = useState('');
+  // The version the next save sends in If-Match, updated by every save and
+  // every load; and the save still on its way. Saves go one after the other,
+  // so a quick second change sends the version the first one made.
+  const version = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   // A message from the create form arrives with the navigation.
   const [notice] = useState(
     (location.state as { notice?: string } | null)?.notice ?? '',
@@ -163,6 +168,12 @@ function IssueDetail({ issueKey: key }: { issueKey: string }) {
       void navigate(location.pathname, { replace: true, state: null });
     }
   }, [location, navigate]);
+
+  useEffect(() => {
+    if (loaded && 'issue' in loaded) {
+      version.current = loaded.issue.version;
+    }
+  }, [loaded]);
 
   useEffect(() => {
     const load = { active: true };
@@ -222,8 +233,9 @@ function IssueDetail({ issueKey: key }: { issueKey: string }) {
       getIssue(key)
         .then(
           (issue) => {
-            if (poll.active) {
-              // Returning prev unchanged skips the redraw.
+            if (poll.active && issue.version > version.current) {
+              // The newer version answers an earlier refusal.
+              setError('');
               setLoaded((prev) =>
                 prev && 'issue' in prev && isNewer(prev.issue, issue)
                   ? { ...prev, issue }
@@ -287,18 +299,31 @@ function IssueDetail({ issueKey: key }: { issueKey: string }) {
   const keepAssignee =
     issue.assignee !== null && !people.some((m) => m.id === assigneeId);
 
-  // Saves one change and shows the saved issue. Resolves to a message when the
-  // server refused it.
-  async function save(changes: IssueChanges): Promise<string | undefined> {
+  // Saves one change after any save still on its way, and shows the saved
+  // issue. Resolves to a message when the server refused it.
+  function save(changes: IssueChanges): Promise<string | undefined> {
+    const next = queue.current.then(() => send(changes));
+    queue.current = next;
+    return next;
+  }
+
+  async function send(changes: IssueChanges): Promise<string | undefined> {
     setError('');
     setSaving(true);
     try {
-      const saved = await updateIssue(issue.key, changes);
-      setLoaded({ key, issue: saved, project });
+      const saved = await updateIssue(issue.key, version.current, changes);
+      version.current = saved.version;
+      setLoaded((prev) =>
+        prev && 'issue' in prev ? { ...prev, issue: saved } : prev,
+      );
       return undefined;
     } catch (e) {
       if (e instanceof IssuesError && e.kind === 'archived') {
-        setLoaded({ key, issue, project: { ...project, isArchived: true } });
+        setLoaded((prev) =>
+          prev && 'issue' in prev
+            ? { ...prev, project: { ...prev.project, isArchived: true } }
+            : prev,
+        );
       } else if (isNotFound(e)) {
         setLoaded({ key, problem: 'not-found' });
       }

@@ -1,5 +1,5 @@
 // Issues (FR-ISS-01, FR-ISS-04, FR-ISS-05, FR-ISS-07, FR-BUG-01, SRS §5.3, AGL-15.1).
-// Backend (AGL-14.1): POST /projects/{key}/issues, GET and PATCH /issues/{key}.
+// Backend (AGL-14.1 to 14.3): POST /projects/{key}/issues, GET and PATCH /issues/{key}.
 // The server decides who may see or change what (BR-03); this file only calls it
 // and turns its answers into messages the screens can show.
 
@@ -37,7 +37,8 @@ export interface Issue {
   reporter: PersonRef;
   sprint: { id: string; name: string } | null;
   bug: BugDetails | null;
-  // raised by the server on every change; the page uses it to see a change
+  // raised by the server on every change; the page uses it to see a change,
+  // and an edit sends it back in If-Match (SRS §2.2)
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -70,6 +71,7 @@ export interface IssueChanges {
 //   server says the same for all, so nothing leaks)
 // forbidden: 403 (the role may not do this, e.g. a team member setting points)
 // archived: 409 PROJECT_ARCHIVED (read-only project, BR-15)
+// conflict: 409 VERSION_CONFLICT (someone else saved first, SRS §2.2)
 // assignee: 422 ASSIGNEE_NOT_MEMBER (BR-06)
 // points: 422 INVALID_POINTS (BR-07)
 // invalid: 400 or 422 VALIDATION_FAILED (a value the server refused)
@@ -78,6 +80,7 @@ export type IssuesErrorKind =
   | 'not-found'
   | 'forbidden'
   | 'archived'
+  | 'conflict'
   | 'assignee'
   | 'points'
   | 'invalid'
@@ -87,6 +90,7 @@ const MESSAGES: Record<IssuesErrorKind, string> = {
   'not-found': 'This issue or its project was not found.',
   forbidden: 'You are not allowed to do this.',
   archived: 'This project is archived and read-only.',
+  conflict: 'Someone else changed this issue; try again.',
   assignee: 'The assignee must be a member of the project.',
   points: 'Story points must be 1, 2, 3, 5, 8, 13 or 21.',
   invalid: 'Some values are not valid. Check them and try again.',
@@ -127,6 +131,9 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   if (res.status === 409 && body.code === 'PROJECT_ARCHIVED') {
     throw new IssuesError('archived');
   }
+  if (res.status === 409 && body.code === 'VERSION_CONFLICT') {
+    throw new IssuesError('conflict');
+  }
   if (res.status === 422 && body.code === 'ASSIGNEE_NOT_MEMBER') {
     throw new IssuesError('assignee');
   }
@@ -163,14 +170,18 @@ export async function getIssue(key: string): Promise<Issue> {
   return (await res.json()) as Issue;
 }
 
-// Sends only the fields that changed and returns the saved issue.
+// Sends only the fields that changed, with the version they were made on, and
+// returns the saved issue. Like create, the bug fields go at the top level.
 export async function updateIssue(
   key: string,
+  version: number,
   changes: IssueChanges,
 ): Promise<Issue> {
+  const { bug, ...fields } = changes;
   const res = await call(issuePath(key), {
     method: 'PATCH',
-    body: JSON.stringify(changes),
+    headers: { 'If-Match': `"${version}"` },
+    body: JSON.stringify({ ...fields, ...bug }),
   });
   return (await res.json()) as Issue;
 }

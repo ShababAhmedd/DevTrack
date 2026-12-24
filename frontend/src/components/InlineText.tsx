@@ -98,7 +98,10 @@ function InlineText({
     }
     if (event.key === 'Escape') {
       event.preventDefault();
-      close(true);
+      // While saving the change is already sent: its answer closes the field.
+      if (!saving) {
+        close(true);
+      }
     } else if (
       event.key === 'Enter' &&
       (!multiline || event.ctrlKey || event.metaKey)
