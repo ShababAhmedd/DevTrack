@@ -16,12 +16,16 @@ import { createTestApp } from './utils/test-app.js';
 // changes nothing.
 //
 // The project and member rows use the real AGL-11 routes (projects by key).
-// The issue, comment and sprint rows are a guess from the SRS: those routes
-// come with AGL-14 and later. A row whose route is not in the app yet is
-// skipped, so it can never pass by accident (a missing route also answers 404).
-// A skipped row is NOT verified: AGL-34.4 is only complete for those routes
-// once AGL-14 builds them and the rows run and pass.
-// TODO(AGL-14): when a guessed route is built, make its path match the real one.
+// A row whose route is not in the app yet is skipped, so it can never pass by
+// accident (a missing route also answers 404). A skipped row is NOT verified.
+//
+// Row status after AGL-14 (AGL-14.5):
+// - Real routes, running: 06 create issue, 07 view issue, 08 edit issue,
+//   17 to 19 history, tamper rows 20, 21, 26 and 27 (AGL-14.1 to 14.3).
+// - Still a guess, skipped until their story builds them:
+//   05 issue list: the SRS route is GET /issues?project= (FR-ISS-06, search).
+//   09, 10 and tamper 22 comments. 11 to 14 and tamper 23 to 25 sprints.
+// TODO: when one of these routes is built, make its path match the real one.
 
 const API = '/api/v1';
 const PREFIX = 'membership-';
@@ -105,6 +109,7 @@ const RULES: Rule[] = [
     // memberA is already in A, so the manager's call adds nobody new.
     body: () => ({ userIds: [ids.users.memberA] }),
   },
+  // Guess. SRS 5.3 lists issues at GET /issues?project= (FR-ISS-06, search).
   { tc: '05', route: `GET ${API}/projects/:key/issues`, ok: 200 },
   {
     tc: '06',
@@ -203,13 +208,35 @@ describe('Project membership and ID tampering (e2e)', () => {
 
   const db = () => testDb(app);
 
-  function send(caller: Caller, route: string, path: string, body?: object) {
+  async function send(
+    caller: Caller,
+    route: string,
+    path: string,
+    body?: object,
+  ) {
     const verb = route.split(' ')[0].toLowerCase() as
       'get' | 'post' | 'patch' | 'put' | 'delete';
-    return request(app.getHttpServer())
+    const req = request(app.getHttpServer())
       [verb](path)
-      .set('Authorization', `Bearer ${tokens[caller]}`)
-      .send(body);
+      .set('Authorization', `Bearer ${tokens[caller]}`);
+    // FR-ISS-02: an issue edit needs If-Match with the issue's current version,
+    // so the row tests access, not a missing or stale version.
+    if (route === `PATCH ${API}/issues/:key`) {
+      req.set('If-Match', `"${await issueVersion(path)}"`);
+    }
+    return req.send(body);
+  }
+
+  // The version of the issue in an /issues/{key} path (1 when there is none).
+  async function issueVersion(path: string): Promise<number> {
+    const m = /\/issues\/([A-Z]+)-(\d+)$/.exec(path);
+    if (!m) return 1;
+    const rows = await db().query<{ version: number }>(
+      `SELECT i.version FROM issues i JOIN projects p ON p.id = i.project_id
+        WHERE p.key = $1 AND i.number = $2`,
+      [m[1], Number(m[2])],
+    );
+    return rows[0]?.version ?? 1;
   }
 
   const answer = (res: request.Response) => ({
