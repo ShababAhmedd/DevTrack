@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BacklogController } from './backlog.controller.js';
+import { BacklogService } from './backlog.service.js';
 import {
   IssuesController,
   ProjectIssuesController,
@@ -6,8 +8,8 @@ import {
 import { IssuesService } from './issues.service.js';
 
 @Module({
-  controllers: [ProjectIssuesController, IssuesController],
-  providers: [IssuesService],
+  controllers: [ProjectIssuesController, IssuesController, BacklogController],
+  providers: [IssuesService, BacklogService],
   exports: [IssuesService],
 })
 export class IssuesModule {}
