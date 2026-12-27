@@ -8,6 +8,7 @@ import RequireRole from './components/RequireRole.tsx';
 import SessionCheck from './components/SessionCheck.tsx';
 import ComingSoonPage from './pages/ComingSoonPage.tsx';
 import HomePage from './pages/HomePage.tsx';
+import IssueDetailPage from './pages/IssueDetailPage.tsx';
 import LoginPage from './pages/LoginPage.tsx';
 import NoAccessPage from './pages/NoAccessPage.tsx';
 import NotFoundPage from './pages/NotFoundPage.tsx';
@@ -57,6 +58,16 @@ function App() {
               element={
                 <RequireRole roles={ALL_ROLES}>
                   <ProjectDetailPage />
+                </RequireRole>
+              }
+            />
+            {/* AGL-15.1: one issue, for every signed-in role. The server
+                answers 404 to a non-member of its project (BR-03). */}
+            <Route
+              path="/issues/:key"
+              element={
+                <RequireRole roles={ALL_ROLES}>
+                  <IssueDetailPage />
                 </RequireRole>
               }
             />
