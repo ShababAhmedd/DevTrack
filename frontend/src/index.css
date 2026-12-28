@@ -1770,3 +1770,50 @@ svg {
   flex-direction: column;
   gap: 4px;
 }
+
+/* Backlog page (AGL-16.2): rows in rank order, dragged or moved by buttons */
+.backlog-table tbody tr[draggable='true'] {
+  cursor: grab;
+}
+
+.backlog-table tbody tr[data-dragging] {
+  opacity: 0.5;
+}
+
+/* The line where a dragged row will land. */
+.backlog-table tbody tr.drop-before td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.backlog-table tbody tr.drop-after td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.drag-cell {
+  width: 24px;
+  color: var(--muted);
+}
+
+.backlog-title {
+  min-width: 200px;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.priority-cell,
+.assignee-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.icon-button {
+  padding-inline: 8px;
+}
+
+/* Keys and statuses stay on one line, also with the extra reorder columns. */
+.backlog-table .issue-key-link,
+.backlog-table .status-pill {
+  white-space: nowrap;
+}
