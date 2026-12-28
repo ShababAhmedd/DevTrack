@@ -96,6 +96,12 @@ const RULES: Record<string, Rule> = {
     allowed: ['admin', 'manager'],
     path: () => `/api/v1/projects/${projectKey}/member-candidates`,
   },
+  // AGL-16.1, FR-ISS-03: every member reads the backlog.
+  'GET /api/v1/projects/:key/backlog': {
+    tc: '22',
+    allowed: ROLES,
+    path: () => `/api/v1/projects/${projectKey}/backlog`,
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
@@ -110,6 +116,9 @@ const TESTED_ELSEWHERE = [
   // Kept out of RULES because each call leaves an issue and activity rows that
   // this file's clean-up cannot remove.
   'POST /api/v1/projects/:key/issues',
+  // backlog: every role, a non-member, an admin non-member and no token. It
+  // needs issues in the project, which this file does not make.
+  'POST /api/v1/projects/:key/backlog/rank',
   // issues-view: every role, a non-member, an admin non-member and no token.
   'GET /api/v1/issues/:key',
   'GET /api/v1/issues/:key/activity',
