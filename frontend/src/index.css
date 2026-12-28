@@ -1014,6 +1014,18 @@ svg {
   gap: 6px;
 }
 
+/* A cell must stay a table cell: as a flex box it no longer stretches to the
+   row height, so its bottom border sits higher than the rest of the row. */
+.table td.actions {
+  display: table-cell;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table td.actions > * + * {
+  margin-left: 6px;
+}
+
 .person {
   display: flex;
   align-items: center;
