@@ -43,6 +43,10 @@ type UserName = keyof typeof USERS;
 // The people outside project A. Both must get 404 on all of A.
 const OUTSIDERS = ['managerB', 'memberB'] as const;
 
+// The number of A's second backlog issue, for the rank rows. High, so that the
+// issues the create rows make never reach it.
+const RANKED = 900;
+
 // An id and a project key that no row has.
 const UNKNOWN_ID = '999999999999';
 const UNKNOWN_KEY = 'ZZNOSUCH';
@@ -163,6 +167,17 @@ const RULES: Rule[] = [
   },
   // AGL-12: the user picker of the "Add members" dialog.
   { tc: '16', route: `GET ${API}/projects/:key/member-candidates`, ok: 200 },
+  // AGL-16.1: the product backlog.
+  { tc: '31', route: `GET ${API}/projects/:key/backlog`, ok: 200 },
+  {
+    tc: '32',
+    route: `POST ${API}/projects/:key/backlog/rank`,
+    ok: 200,
+    body: () => ({
+      issueKey: `${ids.keyA}-${RANKED}`,
+      beforeKey: `${ids.keyA}-1`,
+    }),
+  },
   { tc: '15', route: `DELETE ${API}/projects/:key/members/:userId`, ok: 204 },
 ];
 
@@ -402,6 +417,11 @@ describe('Project membership and ID tampering (e2e)', () => {
     await addMembers(ids.projectB, ['managerB', 'memberB']);
     ids.issueA = await makeIssue(ids.projectA, 'managerA');
     ids.issueB = await makeIssue(ids.projectB, 'managerB');
+    await db().query(
+      `INSERT INTO issues (project_id, number, type, title, reporter_id, backlog_rank)
+       VALUES ($1, $2, 'TASK', 'Membership ranked issue', $3, 2)`,
+      [ids.projectA, RANKED, ids.users.managerA],
+    );
     ids.sprintA = await makeSprint(ids.projectA);
     ids.sprintB = await makeSprint(ids.projectB);
 
@@ -573,6 +593,17 @@ describe('Project membership and ID tampering (e2e)', () => {
       what: "B's member removed through A's URL",
       route: `DELETE ${API}/projects/:key/members/:userId`,
       path: () => `${API}/projects/${ids.keyA}/members/${ids.users.memberB}`,
+      expect: 'refused',
+    },
+    {
+      tc: '33',
+      what: "B's issue key in the body of a rank move in A",
+      route: `POST ${API}/projects/:key/backlog/rank`,
+      path: () => `${API}/projects/${ids.keyA}/backlog/rank`,
+      body: () => ({
+        issueKey: `${ids.keyA}-${RANKED}`,
+        beforeKey: `${ids.keyB}-1`,
+      }),
       expect: 'refused',
     },
     {
