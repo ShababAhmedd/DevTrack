@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   CircleCheck,
   Compass,
+  ListOrdered,
   Pencil,
   Archive,
   Plus,
@@ -128,49 +129,55 @@ function ProjectDetail({ projectKey: key }: { projectKey: string }) {
             </span>
           </p>
         </div>
-        {(canCreateIssue || canManage) && (
-          <div className="header-actions">
-            {canCreateIssue && (
+        <div className="header-actions">
+          {/* AGL-16.2: every member can open the backlog, also when archived */}
+          <Link
+            to={`/projects/${encodeURIComponent(project.key)}/backlog`}
+            className="button"
+          >
+            <ListOrdered size={14} aria-hidden="true" />
+            Backlog
+          </Link>
+          {canCreateIssue && (
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => {
+                setNotice('');
+                setDialog('issue');
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Create issue
+            </button>
+          )}
+          {canManage && (
+            <>
               <button
                 type="button"
-                className="button button-primary"
+                className="button"
                 onClick={() => {
                   setNotice('');
-                  setDialog('issue');
+                  setDialog('edit');
                 }}
               >
-                <Plus size={14} aria-hidden="true" />
-                Create issue
+                <Pencil size={14} aria-hidden="true" />
+                Edit
               </button>
-            )}
-            {canManage && (
-              <>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => {
-                    setNotice('');
-                    setDialog('edit');
-                  }}
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="button button-danger"
-                  onClick={() => {
-                    setNotice('');
-                    setDialog('archive');
-                  }}
-                >
-                  <Archive size={14} aria-hidden="true" />
-                  Archive
-                </button>
-              </>
-            )}
-          </div>
-        )}
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => {
+                  setNotice('');
+                  setDialog('archive');
+                }}
+              >
+                <Archive size={14} aria-hidden="true" />
+                Archive
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {notice && (
