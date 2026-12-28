@@ -387,29 +387,31 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
                       )}
                     </td>
                     {ranking && (
-                      <td className="actions">
-                        <button
-                          type="button"
-                          className="button button-small icon-button"
-                          data-move={`${issue.key}:up`}
-                          aria-label={`Move ${issue.key} up`}
-                          title="Move up"
-                          disabled={saving || index === 0}
-                          onClick={() => void move(index, index - 1, 'up')}
-                        >
-                          <ArrowUp size={14} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="button button-small icon-button"
-                          data-move={`${issue.key}:down`}
-                          aria-label={`Move ${issue.key} down`}
-                          title="Move down"
-                          disabled={saving || index === items.length - 1}
-                          onClick={() => void move(index, index + 1, 'down')}
-                        >
-                          <ArrowDown size={14} aria-hidden="true" />
-                        </button>
+                      <td>
+                        <div className="actions">
+                          <button
+                            type="button"
+                            className="button button-small icon-button"
+                            data-move={`${issue.key}:up`}
+                            aria-label={`Move ${issue.key} up`}
+                            title="Move up"
+                            disabled={saving || index === 0}
+                            onClick={() => void move(index, index - 1, 'up')}
+                          >
+                            <ArrowUp size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-small icon-button"
+                            data-move={`${issue.key}:down`}
+                            aria-label={`Move ${issue.key} down`}
+                            title="Move down"
+                            disabled={saving || index === items.length - 1}
+                            onClick={() => void move(index, index + 1, 'down')}
+                          >
+                            <ArrowDown size={14} aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

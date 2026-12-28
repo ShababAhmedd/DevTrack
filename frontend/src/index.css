@@ -1812,6 +1812,8 @@ svg {
   padding-inline: 8px;
 }
 
-.icon-button + .icon-button {
-  margin-left: 4px;
+/* Keys and statuses stay on one line, also with the extra reorder columns. */
+.backlog-table .issue-key-link,
+.backlog-table .status-pill {
+  white-space: nowrap;
 }
