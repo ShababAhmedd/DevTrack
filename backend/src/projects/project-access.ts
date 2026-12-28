@@ -83,6 +83,25 @@ export function assertManagerOrAdmin(
   }
 }
 
+// Like assertManagerOrAdmin, but the manager must also still have the project
+// manager role (SRS 1.3): someone made a team member is refused even while they
+// are recorded as this project's manager.
+export function assertCurrentManagerOrAdmin(
+  project: ProjectAccess,
+  actor: AuthUser,
+  message: string,
+): void {
+  const ownProject =
+    actor.role === 'PROJECT_MANAGER' && project.managerId === actor.id;
+  if (actor.role !== 'ADMIN' && !ownProject) {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'FORBIDDEN_ROLE',
+      message,
+    });
+  }
+}
+
 // An archived project is read-only (BR-15). Reused by issue and sprint modules.
 export function assertProjectActive(project: ProjectAccess): void {
   if (project.isArchived) {
@@ -92,6 +111,25 @@ export function assertProjectActive(project: ProjectAccess): void {
       message: 'This project is archived and read-only.',
     });
   }
+}
+
+// Sprint changes, backlog moves and new issues in one project run one after the
+// other. Archiving waits too, so the flag is read again under the lock (BR-15).
+export async function lockProject(
+  query: <R extends QueryResultRow = any>(
+    text: string,
+    params?: unknown[],
+  ) => Promise<R[]>,
+  project: ProjectAccess,
+): Promise<void> {
+  const rows = await query<{ is_archived: boolean }>(
+    'SELECT is_archived FROM projects WHERE id = $1 FOR NO KEY UPDATE',
+    [project.id],
+  );
+  if (rows.length === 0) {
+    throw projectNotFound();
+  }
+  assertProjectActive({ ...project, isArchived: rows[0].is_archived });
 }
 
 // BR-06: an assignee must be a project member. The issue module calls this inside

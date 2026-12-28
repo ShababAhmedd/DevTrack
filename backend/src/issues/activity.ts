@@ -118,6 +118,27 @@ export async function recordIssueChanges(
   return rows.length;
 }
 
+// Writes the 'sprint' row of recordIssueChanges for many issues at once, when they
+// all go into (or out of) the same sprint. from and to are sprint names.
+export async function recordSprintMoves(
+  query: TxQuery,
+  move: {
+    projectId: string;
+    actorId: string;
+    issueIds: string[];
+    from: string | null;
+    to: string | null;
+  },
+): Promise<void> {
+  await query(
+    `INSERT INTO activities
+       (project_id, entity_type, entity_id, actor_id, action, field, old_value, new_value)
+     SELECT $1::bigint, 'ISSUE', unnest($2::bigint[]), $3::bigint,
+            'FIELD_CHANGED', 'sprint', $4, $5`,
+    [move.projectId, move.issueIds, move.actorId, move.from, move.to],
+  );
+}
+
 function pointsText(points: number | null): string | null {
   return points === null ? null : String(points);
 }

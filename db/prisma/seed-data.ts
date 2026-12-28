@@ -472,7 +472,8 @@ export function buildSeedData(): SeedData {
           isOpen: group === 'S2' || group === 'S3',
           addedAfterStart,
           addedAt,
-          removedAt: null,
+          // Unfinished issues left the sprint when it closed (BR-10).
+          removedAt: group === 'S1_CARRIED' ? S1_CLOSE : null,
         });
       }
 
