@@ -102,6 +102,12 @@ const RULES: Record<string, Rule> = {
     allowed: ROLES,
     path: () => `/api/v1/projects/${projectKey}/backlog`,
   },
+  // AGL-17.1, FR-SPR-05: every member reads the sprints.
+  'GET /api/v1/projects/:key/sprints': {
+    tc: '23',
+    allowed: ROLES,
+    path: () => `/api/v1/projects/${projectKey}/sprints`,
+  },
 };
 
 // Endpoints without a row above, and where they are tested.
@@ -119,6 +125,14 @@ const TESTED_ELSEWHERE = [
   // backlog: every role, a non-member, an admin non-member and no token. It
   // needs issues in the project, which this file does not make.
   'POST /api/v1/projects/:key/backlog/rank',
+  // sprints: every role, a non-member, an admin non-member and no token. Each
+  // write leaves activity rows that this file's clean-up cannot remove.
+  'POST /api/v1/projects/:key/sprints',
+  'GET /api/v1/sprints/:id',
+  'POST /api/v1/sprints/:id/issues',
+  'DELETE /api/v1/sprints/:id/issues/:key',
+  'POST /api/v1/sprints/:id/start',
+  'POST /api/v1/sprints/:id/close',
   // issues-view: every role, a non-member, an admin non-member and no token.
   'GET /api/v1/issues/:key',
   'GET /api/v1/issues/:key/activity',

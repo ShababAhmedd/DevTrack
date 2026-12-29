@@ -590,7 +590,8 @@ export class IssuesService {
     }));
   }
 
-  // One issue with names, sprint and bug details (FR-ISS-07).
+  // One issue with names, sprint and bug details (FR-ISS-07). A Done issue stays
+  // in its sprint after the sprint closes (FR-SPR-04), so that sprint is shown.
   async view(issueId: string): Promise<IssueView> {
     const rows = await this.db.query<ViewRow>(
       `SELECT i.id, p.key AS project_key, i.number, i.type, i.title, i.description,
@@ -605,8 +606,11 @@ export class IssuesService {
          JOIN users r ON r.id = i.reporter_id
          LEFT JOIN users a ON a.id = i.assignee_id
          LEFT JOIN bug_details b ON b.issue_id = i.id
-         LEFT JOIN sprint_issues si
-                ON si.issue_id = i.id AND si.is_open AND si.removed_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT sprint_id FROM sprint_issues
+            WHERE issue_id = i.id AND removed_at IS NULL
+              AND (is_open OR i.status = 'DONE')
+            ORDER BY is_open DESC, added_at DESC LIMIT 1) si ON true
          LEFT JOIN sprints s ON s.id = si.sprint_id
         WHERE i.id = $1`,
       [issueId],
