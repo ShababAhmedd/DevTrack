@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { IssuesModule } from './issues/issues.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
+import { SprintsModule } from './sprints/sprints.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -16,6 +17,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     ProjectsModule,
     IssuesModule,
+    SprintsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

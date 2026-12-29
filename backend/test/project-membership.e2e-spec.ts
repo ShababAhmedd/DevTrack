@@ -22,9 +22,10 @@ import { createTestApp } from './utils/test-app.js';
 // Row status after AGL-14 (AGL-14.5):
 // - Real routes, running: 06 create issue, 07 view issue, 08 edit issue,
 //   17 to 19 history, tamper rows 20, 21, 26 and 27 (AGL-14.1 to 14.3).
+//   Sprints: 11, 12, 14, 34 to 37 and tamper rows 23 to 25 (AGL-17.1).
 // - Still a guess, skipped until their story builds them:
 //   05 issue list: the SRS route is GET /issues?project= (FR-ISS-06, search).
-//   09, 10 and tamper 22 comments. 11 to 14 and tamper 23 to 25 sprints.
+//   09, 10 and tamper 22 comments.
 // TODO: when one of these routes is built, make its path match the real one.
 
 const API = '/api/v1';
@@ -92,6 +93,8 @@ interface Rule {
   route: string; // "METHOD /path" exactly as Express lists it
   ok: number; // the status the manager and an admin must get
   body?: () => object;
+  // Puts project A's sprint in a state where the manager's call works.
+  sprint?: { status: 'PLANNED' | 'ACTIVE'; holdsIssue: boolean };
 }
 
 // One row per project-scoped endpoint. The route keeps the ":param" names,
@@ -151,19 +154,36 @@ const RULES: Rule[] = [
     tc: '12',
     route: `POST ${API}/projects/:key/sprints`,
     ok: 201,
-    body: () => ({ name: 'Outsider sprint', startDate: '2027-01-04' }),
+    body: () => ({ name: 'Outsider sprint' }),
   },
-  {
-    tc: '13',
-    route: `PATCH ${API}/projects/:key/sprints/:sprintId`,
-    ok: 200,
-    body: () => ({ goal: 'Changed by an outsider' }),
-  },
+  // SRS 5.3: one sprint is addressed by its id, /sprints/{id} (AGL-17.1).
+  { tc: '34', route: `GET ${API}/sprints/:id`, ok: 200 },
   {
     tc: '14',
-    route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
-    ok: 201,
-    body: () => ({ issueId: ids.issueA }),
+    route: `POST ${API}/sprints/:id/issues`,
+    ok: 200,
+    body: () => ({ issueKeys: [`${ids.keyA}-1`] }),
+    sprint: { status: 'PLANNED', holdsIssue: false },
+  },
+  {
+    tc: '35',
+    route: `DELETE ${API}/sprints/:id/issues/:key`,
+    ok: 200,
+    sprint: { status: 'PLANNED', holdsIssue: true },
+  },
+  {
+    tc: '36',
+    route: `POST ${API}/sprints/:id/start`,
+    ok: 200,
+    body: () => ({ startDate: '2027-01-04', endDate: '2027-01-15' }),
+    sprint: { status: 'PLANNED', holdsIssue: true },
+  },
+  // Last of the sprint rows: it leaves A's issue in the backlog again.
+  {
+    tc: '37',
+    route: `POST ${API}/sprints/:id/close`,
+    ok: 200,
+    sprint: { status: 'ACTIVE', holdsIssue: true },
   },
   // AGL-12: the user picker of the "Add members" dialog.
   { tc: '16', route: `GET ${API}/projects/:key/member-candidates`, ok: 200 },
@@ -203,14 +223,16 @@ const NOT_IN_A_PROJECT = [
 
 // Puts the values into a route path: ":key" -> "MABCDEF", and so on.
 function fill(path: string, to: Ids): string {
-  // In /issues/{key} routes the key is an issue key, e.g. "MABCDEF-1" (SRS 5.3).
-  const key = path.startsWith(`${API}/issues/`) ? to.issueKey : to.key;
+  // In /issues/{key} and /sprints/{id}/issues/{key} the key is an issue key,
+  // e.g. "MABCDEF-1", and in /sprints/{id} the id is a sprint id (SRS 5.3).
+  const inSprint = path.startsWith(`${API}/sprints/`);
+  const key =
+    inSprint || path.startsWith(`${API}/issues/`) ? to.issueKey : to.key;
   return path
     .replace(':key', key)
     .replace(':issueId', to.issue)
-    .replace(':sprintId', to.sprint)
     .replace(':userId', to.user)
-    .replace(':id', to.issue);
+    .replace(':id', inSprint ? to.sprint : to.issue);
 }
 
 describe('Project membership and ID tampering (e2e)', () => {
@@ -389,6 +411,26 @@ describe('Project membership and ID tampering (e2e)', () => {
     return rows[0].id;
   }
 
+  // Sets A's sprint to a state, with or without A's issue in it.
+  async function setSprintA({
+    status,
+    holdsIssue,
+  }: NonNullable<Rule['sprint']>) {
+    await db().query('DELETE FROM sprint_issues WHERE sprint_id = $1', [
+      ids.sprintA,
+    ]);
+    await db().query(
+      'UPDATE sprints SET status = $2::sprint_status WHERE id = $1',
+      [ids.sprintA, status],
+    );
+    if (holdsIssue) {
+      await db().query(
+        'INSERT INTO sprint_issues (sprint_id, issue_id) VALUES ($1, $2)',
+        [ids.sprintA, ids.issueA],
+      );
+    }
+  }
+
   beforeAll(async () => {
     app = await createTestApp();
     admin = createAdminDb();
@@ -449,6 +491,7 @@ describe('Project membership and ID tampering (e2e)', () => {
     async ([, route, caller, rule], ctx) => {
       ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-14)');
       const path = route.split(' ')[1];
+      if (rule.sprint) await setSprintA(rule.sprint);
 
       const before = await snapshot(ids.projectA);
       const res = await send(
@@ -492,6 +535,7 @@ describe('Project membership and ID tampering (e2e)', () => {
          ON CONFLICT DO NOTHING`,
         [ids.projectA, ids.users.memberA],
       );
+      if (rule.sprint) await setSprintA(rule.sprint);
 
       const res = await send(
         caller,
@@ -546,26 +590,26 @@ describe('Project membership and ID tampering (e2e)', () => {
     },
     {
       tc: '23',
-      what: "B's sprint under A's URL (edit)",
-      route: `PATCH ${API}/projects/:key/sprints/:sprintId`,
-      path: () => `${API}/projects/${ids.keyA}/sprints/${ids.sprintB}`,
-      body: () => ({ goal: 'Tampered' }),
+      what: "B's sprint started by A's manager",
+      route: `POST ${API}/sprints/:id/start`,
+      path: () => `${API}/sprints/${ids.sprintB}/start`,
+      body: () => ({ startDate: '2027-01-04', endDate: '2027-01-15' }),
       expect: 'refused',
     },
     {
       tc: '24',
       what: "B's issue in the body, added to A's sprint",
-      route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
-      path: () => `${API}/projects/${ids.keyA}/sprints/${ids.sprintA}/issues`,
-      body: () => ({ issueId: ids.issueB }),
+      route: `POST ${API}/sprints/:id/issues`,
+      path: () => `${API}/sprints/${ids.sprintA}/issues`,
+      body: () => ({ issueKeys: [`${ids.keyB}-1`] }),
       expect: 'refused',
     },
     {
       tc: '25',
-      what: "A's issue added to B's sprint under A's URL",
-      route: `POST ${API}/projects/:key/sprints/:sprintId/issues`,
-      path: () => `${API}/projects/${ids.keyA}/sprints/${ids.sprintB}/issues`,
-      body: () => ({ issueId: ids.issueA }),
+      what: "A's issue added to B's sprint",
+      route: `POST ${API}/sprints/:id/issues`,
+      path: () => `${API}/sprints/${ids.sprintB}/issues`,
+      body: () => ({ issueKeys: [`${ids.keyA}-1`] }),
       expect: 'refused',
     },
     {
