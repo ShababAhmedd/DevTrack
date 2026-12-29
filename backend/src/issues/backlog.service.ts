@@ -1,9 +1,10 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { AuthUser } from '../auth/jwt-auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
+  assertCurrentManagerOrAdmin,
   assertProjectActive,
-  projectNotFound,
+  lockProject,
   type ProjectAccess,
 } from '../projects/project-access.js';
 import type { IssueStatus, Priority, TxQuery } from './activity.js';
@@ -29,7 +30,7 @@ export interface BacklogPage {
   size: number;
 }
 
-interface BacklogRow {
+export interface BacklogRow {
   id: string;
   number: number;
   type: IssueType;
@@ -44,14 +45,14 @@ interface BacklogRow {
 
 // An issue is in the backlog while it is not Done and in no planned or active
 // sprint: sprint_issues.is_open is false once its sprint closes (BR-10, BR-11).
-const IN_BACKLOG = `i.status <> 'DONE'
+export const IN_BACKLOG = `i.status <> 'DONE'
   AND NOT EXISTS (SELECT 1 FROM sprint_issues si
                    WHERE si.issue_id = i.id AND si.is_open AND si.removed_at IS NULL)`;
 
-const ITEM_SELECT = `SELECT i.id, i.number, i.type, i.title, i.status, i.priority,
+export const ITEM_SELECT = `SELECT i.id, i.number, i.type, i.title, i.status, i.priority,
     i.story_points, i.version, a.id AS assignee_id, a.full_name AS assignee_name`;
 
-const ITEM_FROM = `FROM issues i LEFT JOIN users a ON a.id = i.assignee_id`;
+export const ITEM_FROM = `FROM issues i LEFT JOIN users a ON a.id = i.assignee_id`;
 
 @Injectable()
 export class BacklogService {
@@ -98,16 +99,7 @@ export class BacklogService {
     const targetNumber = numberIn(project, move.targetKey);
 
     return this.db.transaction(async (query) => {
-      // Moves and creates in one project run one after the other, and archiving
-      // waits, so read the flag again under the lock (BR-15).
-      const locked = await query<{ is_archived: boolean }>(
-        'SELECT is_archived FROM projects WHERE id = $1 FOR NO KEY UPDATE',
-        [project.id],
-      );
-      if (locked.length === 0) {
-        throw projectNotFound();
-      }
-      assertProjectActive({ ...project, isArchived: locked[0].is_archived });
+      await lockProject(query, project);
 
       const found = await query<BacklogRow & { in_backlog: boolean }>(
         `${ITEM_SELECT}, (${IN_BACKLOG}) AS in_backlog ${ITEM_FROM}
@@ -141,17 +133,12 @@ export class BacklogService {
 }
 
 // FR-ISS-03, SRS 1.3: an admin, or the project manager of this project.
-// A team member is refused even if they are still recorded as its manager.
 export function assertMayRank(project: ProjectAccess, actor: AuthUser): void {
-  const ownProject =
-    actor.role === 'PROJECT_MANAGER' && project.managerId === actor.id;
-  if (actor.role !== 'ADMIN' && !ownProject) {
-    throw new ForbiddenException({
-      statusCode: 403,
-      code: 'FORBIDDEN_ROLE',
-      message: 'Only the project manager or an admin ranks the backlog.',
-    });
-  }
+  assertCurrentManagerOrAdmin(
+    project,
+    actor,
+    'Only the project manager or an admin ranks the backlog.',
+  );
 }
 
 // Gives the issue a rank between the target and the target's neighbour. The
@@ -190,6 +177,23 @@ async function placeBeside(
   return rows.length > 0;
 }
 
+// Puts issues above the rest of the project's backlog, in the order they have.
+export async function moveToTop(
+  query: TxQuery,
+  projectId: string,
+  issueIds: string[],
+): Promise<void> {
+  await query(
+    `UPDATE issues i SET backlog_rank = r.rank
+       FROM (SELECT id,
+                    (SELECT min(backlog_rank) FROM issues WHERE project_id = $1)
+                      - row_number() OVER (ORDER BY backlog_rank DESC, number DESC) AS rank
+               FROM issues WHERE id = ANY($2::bigint[])) r
+      WHERE i.id = r.id`,
+    [projectId, issueIds],
+  );
+}
+
 async function renumber(query: TxQuery, projectId: string): Promise<void> {
   await query(
     `UPDATE issues SET backlog_rank = r.n
@@ -202,7 +206,7 @@ async function renumber(query: TxQuery, projectId: string): Promise<void> {
 
 // "ECOM-12" in project ECOM gives 12. A bad key or another project's key gets
 // the same 404 as an issue that does not exist, so nothing leaks (NFR-SEC-04).
-function numberIn(project: ProjectAccess, issueKey: string): number {
+export function numberIn(project: ProjectAccess, issueKey: string): number {
   const m = /^([A-Za-z]{2,10})-([1-9]\d{0,8})$/.exec(issueKey);
   if (!m || m[1].toUpperCase() !== project.key.toUpperCase()) {
     throw issueNotFound();
@@ -217,7 +221,7 @@ function notInBacklog(field: string, issueKey: string) {
   );
 }
 
-function toItem(projectKey: string, row: BacklogRow): BacklogItem {
+export function toItem(projectKey: string, row: BacklogRow): BacklogItem {
   return {
     id: row.id,
     key: `${projectKey}-${row.number}`,

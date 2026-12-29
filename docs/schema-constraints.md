@@ -12,7 +12,7 @@ Source: SRS v0.1, section 5.2 (the PostgreSQL DDL). Task: AGL-02.2. Version 2 (a
 | issues | `id` | (`project_id`, `number`) must be unique; indexes `issues_filter`, `issues_rank`, `issues_title` (text search) | title is not empty; `story_points` is 1, 2, 3, 5, 8, 13 or 21 (or empty) | `project_id` -> projects; `assignee_id` -> users; `reporter_id` -> users |
 | bug_details | `issue_id` | none | none | `issue_id` -> issues |
 | issue_links | (`bug_id`, `story_id`) | none | none | `bug_id` -> issues; `story_id` -> issues; `created_by` -> users |
-| sprints | `id` | `one_active_sprint`: only one ACTIVE sprint per project (see the partial index list below) | `end_date = start_date + 13` | `project_id` -> projects |
+| sprints | `id` | `one_active_sprint`: only one ACTIVE sprint per project (see the partial index list below) | `end_date > start_date`; both dates are set unless the sprint is PLANNED (AGL-17.1; the SRS DDL has `end_date = start_date + 13`) | `project_id` -> projects |
 | sprint_issues | (`sprint_id`, `issue_id`) | `one_open_sprint_per_issue`: an issue can be in only one open sprint (see the partial index list below) | none | `sprint_id` -> sprints (no ON DELETE CASCADE); `issue_id` -> issues |
 | comments | `id` | none | body length is 1 to 5000 characters | `issue_id` -> issues; `author_id` -> users |
 | activities | `id` | indexes `activities_entity` and `activities_burndown` (see the partial index list below) | `entity_type` is ISSUE, SPRINT, PROJECT or COMMENT | `project_id` -> projects; `actor_id` -> users. No foreign key on `entity_id`, because it can point to different tables |
@@ -58,7 +58,7 @@ The database cannot check these rules by itself. The API must check them.
 | BR-04 | Every issue update carries the version it is based on (`WHERE version = $expected`). An old version returns 409 `VERSION_CONFLICT` |
 | BR-08 | Completed points count only issues that are in Done now. The report queries read the current status and the activity history |
 | BR-09 | `committed_points` is set when the sprint starts. Issues added later are reported as scope change |
-| BR-10 | When a sprint closes, every issue not in Done goes back to the backlog, in one transaction. Done issues stay in the closed sprint |
+| BR-10 | When a sprint closes, every issue not in Done goes back to the backlog, in one transaction. Done issues stay in the closed sprint. `is_open` becomes false on every row, and `removed_at` is set to the sprint's `closed_at` on the rows of the issues that went back |
 | BR-15 | Archived projects and closed sprints are read-only. The API returns 409 `PROJECT_ARCHIVED` or `SPRINT_CLOSED` |
 
 ## 4. Extra suggestions (not in the SRS)

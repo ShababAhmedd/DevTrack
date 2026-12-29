@@ -56,7 +56,7 @@ const PROJECT_COLUMNS = `p.id, p.key, p.name, p.description, p.objectives,
 // BR-03: the one place that decides who sees a project. Admin sees all; everyone
 // else only projects they are a member of. $1 must be the caller's user id.
 // Every read of project data goes through this, so no query skips the check.
-const VISIBLE_TO_CALLER = `(
+export const VISIBLE_TO_CALLER = `(
   $2::boolean
   OR EXISTS (SELECT 1 FROM project_members m
               WHERE m.project_id = p.id AND m.user_id = $1)
