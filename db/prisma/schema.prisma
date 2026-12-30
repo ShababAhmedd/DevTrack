@@ -179,8 +179,8 @@ model Sprint {
   projectId       BigInt       @map("project_id")
   name            String       @db.VarChar(80)
   goal            String       @default("") @db.VarChar(255)
-  startDate       DateTime     @map("start_date") @db.Date
-  endDate         DateTime     @map("end_date") @db.Date
+  startDate       DateTime?    @map("start_date") @db.Date
+  endDate         DateTime?    @map("end_date") @db.Date
   status          SprintStatus @default(PLANNED)
   committedPoints Int?         @map("committed_points")
   completedPoints Int?         @map("completed_points")
