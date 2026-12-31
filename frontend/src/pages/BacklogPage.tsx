@@ -149,6 +149,9 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   const { project, rows } = loaded;
   const { items, total } = rows;
   const ranking = canRank(project, userId, role);
+  // BUG-AGL-16.2-03: no move while "Load more" runs, and no "Load more" while
+  // a move saves. Otherwise the loaded list overwrites the move on screen.
+  const busy = saving || loadingMore;
 
   function setRows(next: Rows) {
     setLoaded((prev) =>
@@ -189,7 +192,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   // server refuses, the server's order comes back with a message.
   async function move(from: number, to: number, focusAfter?: 'up' | 'down') {
     const request = rankRequest(items, from, to);
-    if (!request || saving) {
+    if (!request || busy) {
       return;
     }
     setError('');
@@ -300,7 +303,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
 
       <section className="card">
         <div className="table-wrap">
-          <table className="table backlog-table" aria-busy={saving}>
+          <table className="table backlog-table" aria-busy={busy}>
             <thead>
               <tr>
                 {ranking && (
@@ -326,7 +329,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
                     key={issue.key}
                     className={dropClass(index)}
                     data-dragging={dragFrom === index || undefined}
-                    draggable={ranking && !saving}
+                    draggable={ranking && !busy}
                     onDragStart={(e) => onDragStart(e, index)}
                     onDragOver={(e) => onDragOver(e, index)}
                     onDrop={(e) => onDrop(e, index)}
@@ -395,7 +398,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
                             data-move={`${issue.key}:up`}
                             aria-label={`Move ${issue.key} up`}
                             title="Move up"
-                            disabled={saving || index === 0}
+                            disabled={busy || index === 0}
                             onClick={() => void move(index, index - 1, 'up')}
                           >
                             <ArrowUp size={14} aria-hidden="true" />
@@ -406,7 +409,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
                             data-move={`${issue.key}:down`}
                             aria-label={`Move ${issue.key} down`}
                             title="Move down"
-                            disabled={saving || index === items.length - 1}
+                            disabled={busy || index === items.length - 1}
                             onClick={() => void move(index, index + 1, 'down')}
                           >
                             <ArrowDown size={14} aria-hidden="true" />
@@ -437,7 +440,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
             <button
               type="button"
               className="button button-small"
-              disabled={loadingMore}
+              disabled={busy}
               onClick={() => void loadMore()}
             >
               {loadingMore ? 'Loading...' : 'Load more'}
