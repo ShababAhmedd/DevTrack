@@ -186,7 +186,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   }
 
   // Moves the row at "from" to "to". The new order shows at once; if the
-  // server refuses, the server's order comes back with a message.
+  // save fails, the old order comes back with a message.
   async function move(from: number, to: number, focusAfter?: 'up' | 'down') {
     const request = rankRequest(items, from, to);
     if (!request || saving) {
@@ -200,6 +200,9 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
       await rankIssue(key, request.issueKey, request.target);
       setAnnouncement(movedMessage(request.issueKey, to, total));
     } catch (e) {
+      // BUG-AGL-16.2-04: put the old order back first. The reload below can
+      // fail too (e.g. offline), and then the unsaved order would stay.
+      setRows(rows);
       if (e instanceof BacklogError && e.kind === 'archived') {
         setLoaded((prev) =>
           prev && 'project' in prev
