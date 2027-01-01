@@ -175,12 +175,10 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
     setError('');
     setLoadingMore(true);
     try {
-      const next = await listBacklog(key, rows.pages + 1, BACKLOG_PAGE_SIZE);
-      setRows({
-        items: appendPage(items, next.items),
-        pages: rows.pages + 1,
-        total: next.total,
-      });
+      // BUG-AGL-16.2-02: load pages 1 to the next one again, not only the next
+      // page. If someone reordered the backlog meanwhile, the pages have shifted,
+      // and adding just the next page would skip an issue.
+      setRows(await loadRows(key, rows.pages + 1));
     } catch (e) {
       setError(e instanceof BacklogError ? e.message : 'Something went wrong.');
     } finally {
@@ -189,10 +187,10 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   }
 
   // Moves the row at "from" to "to". The new order shows at once; if the
-  // server refuses, the server's order comes back with a message.
+  // save fails, the old order comes back with a message.
   async function move(from: number, to: number, focusAfter?: 'up' | 'down') {
     const request = rankRequest(items, from, to);
-    if (!request || busy) {
+    if (!request || busy || !ranking) {
       return;
     }
     setError('');
@@ -203,6 +201,9 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
       await rankIssue(key, request.issueKey, request.target);
       setAnnouncement(movedMessage(request.issueKey, to, total));
     } catch (e) {
+      // BUG-AGL-16.2-04: put the old order back first. The reload below can
+      // fail too (e.g. offline), and then the unsaved order would stay.
+      setRows(rows);
       if (e instanceof BacklogError && e.kind === 'archived') {
         setLoaded((prev) =>
           prev && 'project' in prev
@@ -224,6 +225,11 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   }
 
   function onDragStart(event: DragEvent<HTMLTableRowElement>, index: number) {
+    // BUG-AGL-16.2-01: a link in the row can be dragged even when the row
+    // cannot. That drag reaches here too, so read-only users are stopped here.
+    if (!ranking || busy) {
+      return;
+    }
     setDragFrom(index);
     event.dataTransfer.effectAllowed = 'move';
     // Firefox starts a drag only when some data is set.

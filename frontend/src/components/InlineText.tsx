@@ -35,6 +35,10 @@ function InlineText({
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // BUG-AGL-15.1-01: set when the server refused the text (e.g. someone else
+  // saved first). Then leaving the field no longer saves; only Enter does, so
+  // the user's text never replaces the other change without them choosing it.
+  const [refused, setRefused] = useState(false);
   // Set when the field closes (save or Escape), so a late blur does nothing.
   const cancelled = useRef(false);
   // Set when the field closes, so the text button takes focus again.
@@ -53,6 +57,7 @@ function InlineText({
   function open() {
     cancelled.current = false;
     setError('');
+    setRefused(false);
     setDraft(value);
     onEditingChange?.(true);
   }
@@ -63,6 +68,7 @@ function InlineText({
     refocus.current = keepFocus;
     setDraft(null);
     setError('');
+    setRefused(false);
     onEditingChange?.(false);
   }
 
@@ -82,10 +88,11 @@ function InlineText({
       return;
     }
     setSaving(true);
-    const refused = await onSave(next);
+    const refusal = await onSave(next);
     setSaving(false);
-    if (refused) {
-      setError(refused);
+    if (refusal) {
+      setError(refusal);
+      setRefused(true);
       fieldRef.current?.focus();
     } else {
       close(keepFocus);
@@ -154,7 +161,12 @@ function InlineText({
       setDraft(e.target.value);
       setError('');
     },
-    onBlur: () => void save(false),
+    // After a refusal, leaving the field keeps it open and saves nothing.
+    onBlur: () => {
+      if (!refused) {
+        void save(false);
+      }
+    },
     onKeyDown,
   };
   return (
@@ -163,6 +175,11 @@ function InlineText({
       {error && (
         <span className="field-error" role="alert">
           {error}
+        </span>
+      )}
+      {refused && (
+        <span className="muted inline-hint">
+          {`Saved now: ${value || 'empty'}. Press ${multiline ? 'Ctrl+Enter' : 'Enter'} to save your text instead, or Escape to keep the saved one.`}
         </span>
       )}
     </span>
