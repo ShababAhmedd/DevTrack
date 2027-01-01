@@ -45,6 +45,7 @@ function make(
     active?: string; // another active sprint
     archived?: boolean;
     missing?: boolean;
+    planned?: number; // saved when the sprint closed
   } = {},
 ) {
   const issues = opts.issues ?? [];
@@ -56,6 +57,7 @@ function make(
     start_date: null,
     end_date: null,
     committed_points: opts.status === 'CLOSED' ? 21 : null,
+    planned_points: opts.planned ?? null,
     completed_points: null,
     started_at: null,
     closed_at: null,
@@ -225,7 +227,7 @@ describe('SprintsService', () => {
     });
   });
 
-  it('close counts only Done issues and returns the others to the backlog', async () => {
+  it('close saves the points of all issues as planned and of Done ones as completed, and returns the others to the backlog', async () => {
     const m = make({
       status: 'ACTIVE',
       issues: [
@@ -236,7 +238,7 @@ describe('SprintsService', () => {
     });
     await m.service.close(ref, pm);
 
-    expect(m.paramsOf("SET status = 'CLOSED'")).toEqual(['3', 5]);
+    expect(m.paramsOf("SET status = 'CLOSED'")).toEqual(['3', 13, 5]);
     expect(m.paramsOf('SET is_open = FALSE')).toEqual(['3', ['103']]);
     expect(m.paramsOf('SET backlog_rank')).toEqual(['1', ['103']]);
   });
@@ -245,7 +247,7 @@ describe('SprintsService', () => {
     const m = make({ status: 'ACTIVE', issues: [issue(1, 'DONE')] });
     await m.service.close(ref, pm);
 
-    expect(m.paramsOf("SET status = 'CLOSED'")).toEqual(['3', 5]);
+    expect(m.paramsOf("SET status = 'CLOSED'")).toEqual(['3', 5, 5]);
     expect(m.paramsOf('SET backlog_rank')).toBeUndefined();
   });
 
@@ -280,23 +282,27 @@ describe('SprintsService', () => {
     expect(m.writes()).toEqual([]);
   });
 
-  it('shows the committed points as planned once the sprint is closed', async () => {
+  it('shows the planned points saved at close once the sprint is closed', async () => {
     const issues = [issue(1, 'DONE', 5)];
     const open = await make({ status: 'ACTIVE', issues }).service.detail(ref);
     expect(open).toMatchObject({ plannedPoints: 5, projectKey: 'ECOM' });
     expect(open.issues).toMatchObject([{ key: 'ECOM-1', storyPoints: 5 }]);
 
-    const closed = await make({ status: 'CLOSED', issues }).service.list(
-      project,
-      2,
-      10,
-    );
+    const closed = await make({
+      status: 'CLOSED',
+      issues,
+      planned: 24,
+    }).service.list(project, 2, 10);
     expect(closed).toMatchObject({
-      items: [{ plannedPoints: 21, issueCount: 1 }],
+      items: [{ plannedPoints: 24, committedPoints: 21, issueCount: 1 }],
       total: 1,
       page: 2,
       size: 10,
     });
+
+    // Closed without a saved total, by the version before BUG-AGL-17-01.
+    const old = await make({ status: 'CLOSED', issues }).service.detail(ref);
+    expect(old).toMatchObject({ plannedPoints: 21 });
   });
 
   it('gives the same 404 for a bad id and for a sprint the caller may not see', async () => {
@@ -312,14 +318,15 @@ describe('SprintsService', () => {
 });
 
 describe('assertMayManageSprints', () => {
-  it('lets in an admin and the project manager of this project', () => {
+  it('lets in the manager of this project, also when that is an admin', () => {
     expect(() => assertMayManageSprints(project, pm)).not.toThrow();
     expect(() =>
-      assertMayManageSprints(project, { id: '1', role: 'ADMIN' }),
+      assertMayManageSprints(project, { id: '7', role: 'ADMIN' }),
     ).not.toThrow();
   });
 
   it.each([
+    ['an admin who is not the manager', { id: '1', role: 'ADMIN' }],
     ['another project manager', { id: '8', role: 'PROJECT_MANAGER' }],
     ['a team member', { id: '9', role: 'TEAM_MEMBER' }],
     ['a manager who was made a team member', { id: '7', role: 'TEAM_MEMBER' }],

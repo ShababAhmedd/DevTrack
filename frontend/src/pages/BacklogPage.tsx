@@ -187,7 +187,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   // server refuses, the server's order comes back with a message.
   async function move(from: number, to: number, focusAfter?: 'up' | 'down') {
     const request = rankRequest(items, from, to);
-    if (!request || saving) {
+    if (!request || saving || !ranking) {
       return;
     }
     setError('');
@@ -219,6 +219,11 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   }
 
   function onDragStart(event: DragEvent<HTMLTableRowElement>, index: number) {
+    // BUG-AGL-16.2-01: a link in the row can be dragged even when the row
+    // cannot. That drag reaches here too, so read-only users are stopped here.
+    if (!ranking || saving) {
+      return;
+    }
     setDragFrom(index);
     event.dataTransfer.effectAllowed = 'move';
     // Firefox starts a drag only when some data is set.
