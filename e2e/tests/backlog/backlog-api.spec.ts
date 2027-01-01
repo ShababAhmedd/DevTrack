@@ -1,234 +1,68 @@
-// AGL-16.1: product backlog API (FR-ISS-03, FR-PRJ-04, BR-03, BR-10, BR-15, SRS 1.3 and 5.3).
+// Product backlog API tests.
 //
-// Run from e2e/ :
-//   local:   npm run test:local -- tests/backlog
-//   staging: STAGING_URL=<url> npm run test:staging -- tests/backlog
-// Optional: E2E_PASSWORD (all users) or E2E_PASSWORD_RAHIM / _SADIA / _KARIM / _HASAN
-// when a password is not the seed one.
+// API-AGL-16.1-01..11: the BA's points for AGL-16.1.
+// TC-AGL-16.3-02, 03, 04, 05, 08, 12 (API part), 13, 17, 20: manual cases of
+// docs/product-backlog-test-cases.md. Screen cases are in backlog-screen.spec.ts.
+// Also covered here by other ids: TC-AGL-16.3-12 steps 5 and 6 by API-AGL-16.1-11.
+// (FR-ISS-03, FR-PRJ-04, BR-03, BR-10, BR-15, SRS 1.3, 5.3.)
 //
-// Data: every run creates its own projects with random QB... keys and archives them at the
-// end. Issues and projects cannot be deleted, so they stay. ECOM is only read.
+// Run from e2e/ (--workers=1 keeps one sign-in per user and stays under the limit):
+//   AGL-16.3 only:   npm run test:local -- tests/backlog -g TC-AGL-16.3 --workers=1
+//   both files:      npm run test:local -- tests/backlog --workers=1
+//   one case:        npm run test:local -- tests/backlog -g "16.3-13" --workers=1
+//   everything:      npm run test:local -- --workers=1
+//   staging:         STAGING_URL=<url> npm run test:staging -- tests/backlog --workers=1
+// Optional: E2E_PASSWORD (all users) or E2E_PASSWORD_RAHIM / _SADIA / _KARIM /
+// _HASAN / _ADMIN when a password is not the seed one.
+//
+// Data: every run creates its own projects with random QB... keys and archives them
+// at the end. Issues and projects cannot be deleted, so they stay. ECOM is only read.
 // Skipped in CI: backend/test/backlog.e2e-spec.ts covers this there.
-// Run it on its own, as above: with the whole suite the logins can pass 10 per minute.
+// A run can pass 10 logins a minute; the tests then wait one minute and carry on.
 //
-// Add a case inside the describe block:
+// Add a case inside a describe block:
 //   test('API-AGL-16.1-NN ...', async () => {
 //     const p = await newProject(4);                      // 4 issues, members added
 //     const before = await order(p.key);                  // keys in backlog order
 //     await ok(rank('manager', p.key, { issueKey: before[3], beforeKey: before[0] }));
 //     expect(await order(p.key)).toEqual(moved(before, before[3], 'beforeKey', before[0]));
 //   });
+import { expect } from '@playwright/test';
 import {
-  expect,
+  anonymousGet,
+  archive,
+  day,
+  get,
+  newProject,
+  ok,
+  post,
+  refused,
   test,
-  type APIRequestContext,
-  type APIResponse,
-} from '@playwright/test';
-import { PASSWORD } from '../../utils/users.ts';
+  type Project,
+} from '../../utils/api.ts';
+import {
+  backlog,
+  keys,
+  moved,
+  order,
+  projectL,
+  projectP,
+  rank,
+  type BacklogPage,
+} from '../../utils/backlog.ts';
 
-const USERS = {
-  manager: 'rahim@devtrack.local', // Project Manager, creates and manages the test projects
-  otherPm: 'sadia@devtrack.local', // Project Manager, member, not the manager
-  member: 'karim@devtrack.local', // Team Member, member
-  outsider: 'hasan@devtrack.local', // Team Member, never added to the test projects
-};
-type Who = keyof typeof USERS;
-
-// The only hosts this may create data on. frontend/vercel.json sends every other
-// host to the production API.
-const ALLOWED_HOSTS = [
-  'localhost',
-  '127.0.0.1',
-  'devtrack4-staging.vercel.app',
-  'devtrack-web-git-master-devtrack4.vercel.app',
-];
-
-type Position = 'beforeKey' | 'afterKey';
-
-interface BacklogPage {
-  items: { key: string; status: string }[];
-  total: number;
-  page: number;
-  size: number;
-}
-
-// No traces: they would keep the passwords and tokens.
-test.use({ trace: 'off' });
+const SKIP_CI =
+  'Covered by the backend API tests in CI; extra logins hit the limit';
 
 test.describe('Backlog API', { tag: '@regression' }, () => {
-  test.skip(
-    !!process.env.CI,
-    'Covered by the backend API tests in CI; extra logins hit the limit',
-  );
+  test.skip(!!process.env.CI, SKIP_CI);
 
-  let http: APIRequestContext;
-  const token = {} as Record<Who, string>;
-  const userId = {} as Record<Who, string>;
-  const created: string[] = [];
-  let main: { key: string; issues: string[] };
+  let main: Project;
 
-  test.beforeAll(async ({ playwright, baseURL }, testInfo) => {
+  test.beforeAll(async ({}, testInfo) => {
     testInfo.setTimeout(180_000); // may have to wait out the login limit
-    const host = new URL(baseURL!).hostname;
-    if (!ALLOWED_HOSTS.includes(host))
-      throw new Error(`Refusing to create test data on ${host}`);
-    http = await playwright.request.newContext({ baseURL });
-    for (const who of Object.keys(USERS) as Who[]) {
-      let res = await login(who);
-      if (res.status() === 429 && (await res.json()).code === 'RATE_LIMITED') {
-        await new Promise((r) => setTimeout(r, 61_000));
-        res = await login(who);
-      }
-      // No other retry: wrong passwords count towards the account lockout.
-      // Not an expect message: those are kept in the report, with the token.
-      if (res.status() !== 200)
-        throw new Error(
-          `login ${USERS[who]}: ${res.status()} ${await res.text()}`,
-        );
-      const body = await res.json();
-      token[who] = body.accessToken;
-      userId[who] = String(body.user.id);
-    }
     main = await newProject(6);
   });
-
-  test.afterAll(async ({}, testInfo) => {
-    testInfo.setTimeout(120_000);
-    const failed: string[] = [];
-    for (const key of created) {
-      try {
-        const sprints = await (
-          await get('manager', `/projects/${key}/sprints`)
-        ).json();
-        for (const s of sprints.items ?? []) {
-          if (s.status === 'ACTIVE')
-            await post('manager', `/sprints/${s.id}/close`);
-        }
-        const res = await archive(key);
-        // 409: the test already archived it.
-        if (![200, 409].includes(res.status()))
-          failed.push(`${key} (${res.status()})`);
-      } catch (error) {
-        failed.push(`${key} (${error})`);
-      }
-    }
-    await http?.dispose();
-    expect(failed, 'test projects that could not be archived').toEqual([]);
-  });
-
-  // ---- helpers ----
-
-  function login(who: Who) {
-    const password =
-      process.env[`E2E_PASSWORD_${USERS[who].split('@')[0].toUpperCase()}`] ||
-      process.env.E2E_PASSWORD ||
-      PASSWORD;
-    return http.post('/api/v1/auth/login', {
-      data: { email: USERS[who], password },
-    });
-  }
-
-  const auth = (who: Who) => ({ Authorization: `Bearer ${token[who]}` });
-  const get = (who: Who, url: string) =>
-    http.get(`/api/v1${url}`, { headers: auth(who) });
-  const post = (who: Who, url: string, data?: object) =>
-    http.post(`/api/v1${url}`, { headers: auth(who), data });
-  const archive = (key: string) =>
-    http.patch(`/api/v1/projects/${key}`, {
-      headers: auth('manager'),
-      data: { isArchived: true },
-    });
-
-  // Checks the status, then returns the body.
-  async function ok(response: Promise<APIResponse>, status = 200) {
-    const res = await response;
-    if (res.status() !== status)
-      throw new Error(
-        `${res.url()}: expected ${status}, got ${res.status()} ${await res.text()}`,
-      );
-    return res.json();
-  }
-
-  async function refused(
-    response: Promise<APIResponse>,
-    status: number,
-    code: string,
-  ) {
-    const body = await ok(response, status);
-    expect(body.code).toBe(code);
-    expect(body.items, 'a refusal must not carry data').toBeUndefined();
-  }
-
-  const backlog = (who: Who, key: string, query = ''): Promise<BacklogPage> =>
-    ok(get(who, `/projects/${key}/backlog${query}`));
-  const keys = (page: BacklogPage) => page.items.map((i) => i.key);
-  const order = async (key: string, who: Who = 'manager') =>
-    keys(await backlog(who, key, '?size=100'));
-  const rank = (
-    who: Who,
-    key: string,
-    body: { issueKey: string } & Partial<Record<Position, string>>,
-  ) => post(who, `/projects/${key}/backlog/rank`, body);
-
-  // The order expected after a move.
-  function moved(
-    list: string[],
-    issue: string,
-    position: Position,
-    target: string,
-  ) {
-    const rest = list.filter((k) => k !== issue);
-    rest.splice(
-      rest.indexOf(target) + (position === 'afterKey' ? 1 : 0),
-      0,
-      issue,
-    );
-    return rest;
-  }
-
-  // A new project of the manager, with `member` and `otherPm` added and `count` Tasks.
-  async function newProject(count: number) {
-    let key = '';
-    for (let attempt = 1; !key; attempt++) {
-      const random = Array.from({ length: 8 }, () =>
-        String.fromCharCode(65 + Math.floor(Math.random() * 26)),
-      ).join('');
-      const candidate = `QB${random}`;
-      const res = await post('manager', '/projects', {
-        key: candidate,
-        name: `QA backlog API test ${candidate}`,
-        startDate: day(0),
-        endDate: day(30),
-      });
-      if (res.status() === 409 && attempt < 5) continue; // key taken, try another
-      expect(res.status(), await res.text()).toBe(201);
-      key = candidate;
-    }
-    created.push(key);
-    await ok(
-      post('manager', `/projects/${key}/members`, {
-        userIds: [userId.member, userId.otherPm],
-      }),
-    );
-    const issues: string[] = [];
-    for (let n = 1; n <= count; n++) {
-      const issue = await ok(
-        post('manager', `/projects/${key}/issues`, {
-          type: 'TASK',
-          title: `Backlog item ${n}`,
-        }),
-        201,
-      );
-      issues.push(issue.key);
-    }
-    return { key, issues };
-  }
-
-  function day(offset: number) {
-    return new Date(Date.now() + offset * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
-  }
 
   // ---- BA point 1: reading the backlog ----
 
@@ -425,5 +259,278 @@ test.describe('Backlog API', { tag: '@regression' }, () => {
     );
 
     expect(await order(p.key)).toEqual(before);
+  });
+});
+
+test.describe('Backlog test cases (API)', { tag: '@regression' }, () => {
+  test.skip(!!process.env.CI, SKIP_CI);
+  // Room for staging latency.
+  test.describe.configure({ timeout: 120_000 });
+
+  // Statuses the manual cases leave open: 400 or 422 (BA question, SRS 5.3).
+  async function invalid(response: ReturnType<typeof rank>) {
+    const res = await response;
+    const body = await res.json();
+    expect([400, 422], JSON.stringify(body)).toContain(res.status());
+    expect(body.code).toBe('VALIDATION_FAILED');
+    return body;
+  }
+
+  test('TC-AGL-16.3-02 only an Admin or the project manager can move an issue', async () => {
+    const p = await projectP();
+    const before = await order(p.key);
+    const move = { issueKey: before.at(-1)!, beforeKey: before[0] };
+
+    for (const who of ['member', 'otherPm'] as const) {
+      await refused(rank(who, p.key, move), 403, 'FORBIDDEN_ROLE');
+    }
+    expect(await order(p.key)).toEqual(before);
+
+    await ok(rank('admin', p.key, move));
+    expect((await order(p.key, 'member'))[0]).toBe(move.issueKey);
+  });
+
+  test('TC-AGL-16.3-03 a non-member gets the same 404 as for an unknown project, no token gets 401', async () => {
+    const p = await projectP();
+    const before = await order(p.key);
+
+    const answers = [];
+    for (const response of [
+      get('outsider', `/projects/${p.key}/backlog`),
+      rank('outsider', p.key, { issueKey: before[5], beforeKey: before[0] }),
+      get('outsider', '/projects/NOSUCHKEY/backlog'),
+    ]) {
+      const body = await ok(response, 404);
+      expect(body.code).toBe('NOT_FOUND');
+      // Everything but these two must match: nothing tells the project exists.
+      delete body.requestId;
+      delete body.instance;
+      answers.push(body);
+    }
+    expect(answers[0]).toEqual(answers[2]);
+    expect(answers[1]).toEqual(answers[2]);
+
+    const noToken = await anonymousGet(`/projects/${p.key}/backlog`);
+    expect(noToken.status).toBe(401);
+    expect(noToken.body.code).toBe('UNAUTHENTICATED');
+    expect(noToken.body.items).toBeUndefined();
+
+    expect(await order(p.key)).toEqual(before);
+  });
+
+  test('TC-AGL-16.3-04 moves are kept for every member, change nothing else, and a new issue goes last', async () => {
+    const p = await newProject(6);
+    const before = await order(p.key);
+    const issue = before[3];
+    const version = (await ok(get('manager', `/issues/${issue}`))).version;
+    const history = (await ok(get('manager', `/issues/${issue}/activity`)))
+      .items;
+
+    await ok(
+      rank('manager', p.key, { issueKey: before[3], beforeKey: before[1] }),
+    );
+    await ok(
+      rank('manager', p.key, { issueKey: before[0], afterKey: before[4] }),
+    );
+    const expected = moved(
+      moved(before, before[3], 'beforeKey', before[1]),
+      before[0],
+      'afterKey',
+      before[4],
+    );
+    for (const who of ['manager', 'member', 'otherPm'] as const) {
+      expect(await order(p.key, who), `read by ${who}`).toEqual(expected);
+    }
+
+    // (inferred) a move changes neither the version nor the history.
+    expect((await ok(get('manager', `/issues/${issue}`))).version).toBe(
+      version,
+    );
+    expect(
+      (await ok(get('manager', `/issues/${issue}/activity`))).items,
+    ).toEqual(history);
+
+    const added = await ok(
+      post('manager', `/projects/${p.key}/issues`, {
+        type: 'TASK',
+        title: 'Added after the moves',
+        priority: 'HIGHEST',
+      }),
+      201,
+    );
+    // (inferred) it appears once, at the bottom; priority does not sort the list.
+    expect(await order(p.key)).toEqual([...expected, added.key]);
+  });
+
+  // Reads only. Leaving out Done issues follows the ticket; the BA has not confirmed.
+  test('TC-AGL-16.3-05 the backlog holds exactly the issues not Done and in no sprint (ECOM)', async () => {
+    const first = await get('admin', '/issues/ECOM-1');
+    test.skip(first.status() === 404, 'ECOM is not there');
+
+    const expected: string[] = [];
+    for (let n = 1; ; n++) {
+      const res = await get('admin', `/issues/ECOM-${n}`);
+      if (res.status() === 404) break; // numbers have no gaps: issues are not deleted
+      const issue = await ok(Promise.resolve(res));
+      // sprint: the planned or active sprint, or the closed one a Done issue stayed in.
+      if (issue.status !== 'DONE' && issue.sprint === null)
+        expected.push(issue.key);
+    }
+    expect(expected.length).toBeGreaterThan(0);
+
+    const listed: string[] = [];
+    let total = 0;
+    for (let page = 1; ; page++) {
+      const result = await backlog('admin', 'ECOM', `?page=${page}&size=100`);
+      total = result.total;
+      listed.push(...keys(result));
+      if (result.items.length === 0 || listed.length >= total) break;
+    }
+    expect(listed.length).toBe(total);
+    expect([...listed].sort()).toEqual([...expected].sort());
+  });
+
+  // No requirement for moves at the same moment: every expectation is (inferred).
+  test('TC-AGL-16.3-08 two users moving at the same moment leave a complete, correct order', async () => {
+    test.setTimeout(240_000);
+    const p = await projectP();
+    const all = [...p.issues].sort();
+    const complete = async () => {
+      const now = await order(p.key);
+      expect([...now].sort(), 'every issue exactly once').toEqual(all);
+      return now;
+    };
+
+    for (let round = 1; round <= 10; round++) {
+      const before = await order(p.key);
+      // X, Y, Z: all different, none of them first.
+      const [x, y, z] = before
+        .slice(1)
+        .map((k) => ({ k, r: Math.random() }))
+        .sort((a, b) => a.r - b.r)
+        .map((i) => i.k);
+      await Promise.all([
+        ok(rank('manager', p.key, { issueKey: x, beforeKey: before[0] })),
+        ok(rank('admin', p.key, { issueKey: y, afterKey: z })),
+      ]);
+      const now = await complete();
+      expect(now[0], `round ${round}: X first`).toBe(x);
+      expect(now[now.indexOf(z) + 1], `round ${round}: Y after Z`).toBe(y);
+    }
+
+    // The same issue to two places at once.
+    const before = await order(p.key);
+    const issue = before[2];
+    const answers = await Promise.all([
+      rank('manager', p.key, { issueKey: issue, beforeKey: before[0] }),
+      rank('admin', p.key, { issueKey: issue, afterKey: before[4] }),
+    ]);
+    for (const res of answers) expect(res.status()).toBeLessThan(500);
+    await complete();
+    expect([
+      moved(before, issue, 'beforeKey', before[0]),
+      moved(before, issue, 'afterKey', before[4]),
+    ]).toContainEqual(await order(p.key));
+  });
+
+  test('TC-AGL-16.3-12 an archived project backlog is not reordered by the API', async () => {
+    const p = await newProject(3);
+    const before = await order(p.key);
+    await ok(archive(p.key));
+
+    await refused(
+      rank('manager', p.key, { issueKey: before[2], beforeKey: before[0] }),
+      409,
+      'PROJECT_ARCHIVED',
+    );
+    expect(await order(p.key)).toEqual(before);
+  });
+
+  test('TC-AGL-16.3-13 page and size cut the list correctly and bad values are refused', async () => {
+    const p = await projectL();
+    const page = (query: string) => backlog('member', p.key, query);
+
+    const one = await page('');
+    expect(one).toMatchObject({ page: 1, size: 25, total: 30 });
+    expect(one.items).toHaveLength(25);
+    const two = await page('?page=2');
+    expect(two.items).toHaveLength(5);
+    expect(new Set([...keys(one), ...keys(two)]).size).toBe(30);
+    const three = await page('?page=3');
+    expect(three.items).toEqual([]);
+    expect(three.total).toBe(30);
+    expect((await page('?size=1')).items).toHaveLength(1);
+    expect((await page('?size=100')).items).toHaveLength(30);
+
+    for (const query of ['size=0', 'size=101', 'page=0', 'page=abc']) {
+      await refused(
+        get('member', `/projects/${p.key}/backlog?${query}`),
+        400,
+        'VALIDATION_FAILED',
+      );
+    }
+  });
+
+  test('TC-AGL-16.3-17 a move that makes no sense is refused and changes nothing', async () => {
+    const p = await projectP();
+    const l = await projectL();
+    const before = await order(p.key);
+    const beforeL = await order(l.key);
+    const [x, y] = before;
+
+    for (const body of [
+      { issueKey: x, beforeKey: x },
+      { issueKey: x, beforeKey: y, afterKey: y },
+      { issueKey: x },
+      { beforeKey: y } as unknown as { issueKey: string },
+    ]) {
+      await invalid(rank('manager', p.key, body));
+    }
+    for (const body of [
+      { issueKey: `${p.key}-999`, beforeKey: y },
+      { issueKey: x, beforeKey: beforeL[0] },
+    ]) {
+      await refused(rank('manager', p.key, body), 404, 'NOT_FOUND');
+    }
+
+    expect(await order(p.key)).toEqual(before);
+    expect(await order(l.key)).toEqual(beforeL);
+  });
+
+  // The manual case uses ECOM; this makes its own sprints, so no seed data is touched.
+  test('TC-AGL-16.3-20 an issue in a planned or active sprint cannot be moved or used as a target', async () => {
+    const p = await newProject(4);
+    const newSprint = async (name: string, issue: string) => {
+      const sprint = await ok(
+        post('manager', `/projects/${p.key}/sprints`, { name }),
+        201,
+      );
+      await ok(
+        post('manager', `/sprints/${sprint.id}/issues`, { issueKeys: [issue] }),
+      );
+      return sprint.id as string;
+    };
+    const [t, s] = [p.issues[1], p.issues[2]];
+    const active = await newSprint('Active', t);
+    await ok(
+      post('manager', `/sprints/${active}/start`, {
+        startDate: day(0),
+        endDate: day(13),
+      }),
+    );
+    await newSprint('Planned', s);
+    const before = await order(p.key);
+    const b = before[0];
+
+    // (inferred) the field named in each refusal.
+    for (const [body, field] of [
+      [{ issueKey: s, beforeKey: b }, 'issueKey'],
+      [{ issueKey: t, beforeKey: b }, 'issueKey'],
+      [{ issueKey: b, beforeKey: s }, 'beforeKey'],
+      [{ issueKey: b, afterKey: t }, 'afterKey'],
+    ] as const) {
+      expect((await invalid(rank('admin', p.key, body))).field).toBe(field);
+      expect(await order(p.key)).toEqual(before);
+    }
   });
 });
