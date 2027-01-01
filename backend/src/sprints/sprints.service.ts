@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
@@ -23,11 +24,7 @@ import {
   type BacklogRow,
 } from '../issues/backlog.service.js';
 import { issueNotFound } from '../issues/issues.service.js';
-import {
-  assertCurrentManagerOrAdmin,
-  lockProject,
-  type ProjectAccess,
-} from '../projects/project-access.js';
+import { lockProject, type ProjectAccess } from '../projects/project-access.js';
 import { VISIBLE_TO_CALLER } from '../projects/projects.service.js';
 import type { NewSprint, SprintDates } from './sprint-input.js';
 
@@ -401,17 +398,21 @@ export class SprintsService {
   }
 }
 
-// SRS 1.3: only an admin or the project manager of this project plans, starts and
-// completes sprints.
+// AGL-17: only the manager of this project plans, starts and completes sprints.
+// This is stricter than SRS 1.3, which also lets in every admin. An admin who
+// created the project is its manager. Someone made a team member is refused even
+// while they are recorded as the manager.
 export function assertMayManageSprints(
   project: ProjectAccess,
   actor: AuthUser,
 ): void {
-  assertCurrentManagerOrAdmin(
-    project,
-    actor,
-    'Only the project manager or an admin manages sprints.',
-  );
+  if (project.managerId !== actor.id || actor.role === 'TEAM_MEMBER') {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'FORBIDDEN_ROLE',
+      message: 'Only the project manager manages sprints.',
+    });
+  }
 }
 
 // The sprint as it is under the project lock. A closed sprint is read-only (BR-15).

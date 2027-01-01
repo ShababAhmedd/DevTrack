@@ -312,14 +312,15 @@ describe('SprintsService', () => {
 });
 
 describe('assertMayManageSprints', () => {
-  it('lets in an admin and the project manager of this project', () => {
+  it('lets in the manager of this project, also when that is an admin', () => {
     expect(() => assertMayManageSprints(project, pm)).not.toThrow();
     expect(() =>
-      assertMayManageSprints(project, { id: '1', role: 'ADMIN' }),
+      assertMayManageSprints(project, { id: '7', role: 'ADMIN' }),
     ).not.toThrow();
   });
 
   it.each([
+    ['an admin who is not the manager', { id: '1', role: 'ADMIN' }],
     ['another project manager', { id: '8', role: 'PROJECT_MANAGER' }],
     ['a team member', { id: '9', role: 'TEAM_MEMBER' }],
     ['a manager who was made a team member', { id: '7', role: 'TEAM_MEMBER' }],
