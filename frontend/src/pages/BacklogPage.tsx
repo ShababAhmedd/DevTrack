@@ -172,12 +172,10 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
     setError('');
     setLoadingMore(true);
     try {
-      const next = await listBacklog(key, rows.pages + 1, BACKLOG_PAGE_SIZE);
-      setRows({
-        items: appendPage(items, next.items),
-        pages: rows.pages + 1,
-        total: next.total,
-      });
+      // BUG-AGL-16.2-02: load pages 1 to the next one again, not only the next
+      // page. If someone reordered the backlog meanwhile, the pages have shifted,
+      // and adding just the next page would skip an issue.
+      setRows(await loadRows(key, rows.pages + 1));
     } catch (e) {
       setError(e instanceof BacklogError ? e.message : 'Something went wrong.');
     } finally {
@@ -189,7 +187,7 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   // save fails, the old order comes back with a message.
   async function move(from: number, to: number, focusAfter?: 'up' | 'down') {
     const request = rankRequest(items, from, to);
-    if (!request || saving) {
+    if (!request || saving || !ranking) {
       return;
     }
     setError('');
@@ -224,6 +222,11 @@ function Backlog({ projectKey: key }: { projectKey: string }) {
   }
 
   function onDragStart(event: DragEvent<HTMLTableRowElement>, index: number) {
+    // BUG-AGL-16.2-01: a link in the row can be dragged even when the row
+    // cannot. That drag reaches here too, so read-only users are stopped here.
+    if (!ranking || saving) {
+      return;
+    }
     setDragFrom(index);
     event.dataTransfer.effectAllowed = 'move';
     // Firefox starts a drag only when some data is set.

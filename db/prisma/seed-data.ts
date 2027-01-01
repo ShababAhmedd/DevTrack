@@ -45,6 +45,7 @@ export interface SprintRow {
   endDate: Date;
   status: SprintStatus;
   committedPoints: number | null;
+  plannedPoints: number | null;
   completedPoints: number | null;
   startedAt: Date | null;
   closedAt: Date | null;
@@ -583,6 +584,8 @@ export function buildSeedData(): SeedData {
         endDate: SPRINT_DATES[i][1],
         status: m.status,
         committedPoints: m.committed,
+        // No scope or points changed in the closed demo sprints.
+        plannedPoints: m.status === 'CLOSED' ? m.committed : null,
         completedPoints: m.completed,
         startedAt: m.startedAt,
         closedAt: m.closedAt,
