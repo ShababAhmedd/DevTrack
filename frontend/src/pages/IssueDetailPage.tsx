@@ -318,7 +318,15 @@ function IssueDetail({ issueKey: key }: { issueKey: string }) {
       );
       return undefined;
     } catch (e) {
-      if (e instanceof IssuesError && e.kind === 'archived') {
+      if (e instanceof IssuesError && e.current) {
+        // BUG-AGL-15.1-01: take the saved issue from the 409, so "try again"
+        // sends its version. An open field keeps what the user typed.
+        const current = e.current;
+        version.current = current.version;
+        setLoaded((prev) =>
+          prev && 'issue' in prev ? { ...prev, issue: current } : prev,
+        );
+      } else if (e instanceof IssuesError && e.kind === 'archived') {
         setLoaded((prev) =>
           prev && 'issue' in prev
             ? { ...prev, project: { ...prev.project, isArchived: true } }
