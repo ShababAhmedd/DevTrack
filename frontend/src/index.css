@@ -1705,6 +1705,12 @@ svg {
   width: 100%;
 }
 
+/* BUG-AGL-15.1-01: the saved text and what to press, after a refused save */
+.inline-hint {
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
 .inline-input {
   width: 100%;
   padding: 4px 8px;
