@@ -471,7 +471,7 @@ describe('Sprint lifecycle API (e2e)', () => {
 
       const results = await Promise.all([
         send(MANAGER, 'post', `/sprints/${a.id}/start`, DATES),
-        send(ADMIN, 'post', `/sprints/${b.id}/start`, DATES),
+        send(MANAGER, 'post', `/sprints/${b.id}/start`, DATES),
       ]);
 
       expect(results.map((r) => r.status).sort((x, y) => x - y)).toEqual([
@@ -761,7 +761,7 @@ describe('Sprint lifecycle API (e2e)', () => {
     });
   });
 
-  describe('access (SRS 1.3, BR-03, BR-15)', () => {
+  describe('access (AGL-17, BR-03, BR-15)', () => {
     // Every write, on a sprint that would accept it.
     type Write = ['post' | 'delete', string, object?];
     const WRITES: [string, (id: string) => Write][] = [
@@ -783,6 +783,7 @@ describe('Sprint lifecycle API (e2e)', () => {
           [
             ['a team member', MEMBER, 403, 'FORBIDDEN_ROLE'],
             ['another project manager', SADIA, 403, 'FORBIDDEN_ROLE'],
+            ['an admin, not the manager', ADMIN, 403, 'FORBIDDEN_ROLE'],
             ['a non-member', HASAN, 404, 'NOT_FOUND'],
             ['nobody', null, 401, 'UNAUTHENTICATED'],
           ] as const
@@ -797,11 +798,21 @@ describe('Sprint lifecycle API (e2e)', () => {
     );
 
     it.each(WRITES)(
-      'TC-AGL-17.1-23: %s works for an admin who is not a member',
+      "TC-AGL-17.1-23: %s works for an admin who is the project's manager",
       async (name, call) => {
         const [method, path, body] = call(await ready(name));
-        const res = await send(ADMIN, method, path, body);
-        expect(res.ok, JSON.stringify(res.body)).toBe(true);
+        const setManager = (email: string) =>
+          db.query('UPDATE projects SET manager_id = $2 WHERE id = $1', [
+            projects[KEY],
+            ids[email],
+          ]);
+        await setManager(ADMIN);
+        try {
+          const res = await send(ADMIN, method, path, body);
+          expect(res.ok, JSON.stringify(res.body)).toBe(true);
+        } finally {
+          await setManager(MANAGER);
+        }
       },
     );
 
