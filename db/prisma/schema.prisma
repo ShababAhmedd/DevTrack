@@ -183,6 +183,7 @@ model Sprint {
   endDate         DateTime?    @map("end_date") @db.Date
   status          SprintStatus @default(PLANNED)
   committedPoints Int?         @map("committed_points")
+  plannedPoints   Int?         @map("planned_points")
   completedPoints Int?         @map("completed_points")
   startedAt       DateTime?    @map("started_at") @db.Timestamptz(6)
   closedAt        DateTime?    @map("closed_at") @db.Timestamptz(6)

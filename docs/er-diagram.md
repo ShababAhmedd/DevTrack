@@ -91,6 +91,7 @@ erDiagram
         date end_date
         sprint_status status
         int committed_points
+        int planned_points
         int completed_points
         timestamptz started_at
         timestamptz closed_at

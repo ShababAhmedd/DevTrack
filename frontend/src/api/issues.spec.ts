@@ -107,6 +107,16 @@ describe('updateIssue', () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(JSON.parse(init.body as string)).toEqual({ severity: 'CRITICAL' });
   });
+  it('gives the saved issue with a conflict', async () => {
+    const current = { key: 'ECOM-86', version: 7 };
+    fetchMock.mockResolvedValueOnce(
+      reply(409, { code: 'VERSION_CONFLICT', current }),
+    );
+    const conflict = await errorOf(updateIssue('ECOM-86', 5, { title: 'x' }));
+    expect(conflict.kind).toBe('conflict');
+    expect(conflict.current).toEqual(current);
+  });
+
   it('maps forbidden, conflict, archived and server', async () => {
     fetchMock.mockResolvedValueOnce(reply(403, { code: 'FORBIDDEN_ROLE' }));
     expect(
