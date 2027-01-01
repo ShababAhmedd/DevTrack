@@ -57,7 +57,7 @@ The database cannot check these rules by itself. The API must check them.
 | BR-03 | Non-admin users can only use projects they belong to. Non-members get 404. A membership check runs on every route and query |
 | BR-04 | Every issue update carries the version it is based on (`WHERE version = $expected`). An old version returns 409 `VERSION_CONFLICT` |
 | BR-08 | Completed points count only issues that are in Done now. The report queries read the current status and the activity history |
-| BR-09 | `committed_points` is set when the sprint starts. Issues added later are reported as scope change |
+| BR-09 | `committed_points` is set when the sprint starts. Issues added later are reported as scope change. `planned_points` is set when the sprint closes: the points of every issue in it at that moment |
 | BR-10 | When a sprint closes, every issue not in Done goes back to the backlog, in one transaction. Done issues stay in the closed sprint. `is_open` becomes false on every row, and `removed_at` is set to the sprint's `closed_at` on the rows of the issues that went back |
 | BR-15 | Archived projects and closed sprints are read-only. The API returns 409 `PROJECT_ARCHIVED` or `SPRINT_CLOSED` |
 

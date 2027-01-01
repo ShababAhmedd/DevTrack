@@ -630,6 +630,38 @@ describe('Sprint lifecycle API (e2e)', () => {
       ]);
     });
 
+    it('BUG-AGL-17-01: the planned points at close are kept, apart from the committed ones, and a later estimate does not change them', async () => {
+      const estimate = async (n: number, storyPoints: number) =>
+        request(app.getHttpServer())
+          .patch(`/api/v1/issues/${KEY}-${n}`)
+          .set('Authorization', `Bearer ${token[MANAGER]}`)
+          .set('If-Match', `"${(await issue(n)).version}"`)
+          .send({ storyPoints })
+          .expect(200);
+      const { id } = await plan([1, 2]);
+      await start(id); // committed 5 + 3
+      await add(id, 3, 5);
+      await send(MANAGER, 'delete', `/sprints/${id}/issues/${KEY}-5`).expect(
+        200,
+      );
+      await estimate(2, 5);
+      await setStatus(1, 'DONE');
+      // 5 + 5 + 8; number 5 was taken out before the close.
+      const figures = { committedPoints: 8, plannedPoints: 18 };
+      expect(await read(id)).toMatchObject(figures);
+
+      expect(await close(id)).toMatchObject({ ...figures, completedPoints: 5 });
+
+      await estimate(3, 13); // back in the backlog
+      await estimate(1, 1); // still in the closed sprint
+      const kept = { ...figures, completedPoints: 5 };
+      expect(await read(id)).toMatchObject(kept);
+      const list = await send(MEMBER, 'get', `/projects/${KEY}/sprints`).expect(
+        200,
+      );
+      expect((list.body as { items: Sprint[] }).items).toMatchObject([kept]);
+    });
+
     it('TC-AGL-17.1-17: a Done issue still shows its sprint after the close; a returned one shows none', async () => {
       const { id } = await plan([1, 2]);
       await start(id);
