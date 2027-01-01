@@ -99,10 +99,13 @@ const MESSAGES: Record<IssuesErrorKind, string> = {
 
 export class IssuesError extends Error {
   readonly kind: IssuesErrorKind;
+  // On a conflict: the issue as it is saved now, so the next try can use it.
+  readonly current?: Issue;
 
-  constructor(kind: IssuesErrorKind) {
+  constructor(kind: IssuesErrorKind, current?: Issue) {
     super(MESSAGES[kind]);
     this.kind = kind;
+    this.current = current;
   }
 }
 
@@ -121,7 +124,10 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   if (res.ok) {
     return res;
   }
-  const body = (await res.json().catch(() => ({}))) as { code?: string };
+  const body = (await res.json().catch(() => ({}))) as {
+    code?: string;
+    current?: Issue;
+  };
   if (res.status === 404) {
     throw new IssuesError('not-found');
   }
@@ -132,7 +138,7 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
     throw new IssuesError('archived');
   }
   if (res.status === 409 && body.code === 'VERSION_CONFLICT') {
-    throw new IssuesError('conflict');
+    throw new IssuesError('conflict', body.current);
   }
   if (res.status === 422 && body.code === 'ASSIGNEE_NOT_MEMBER') {
     throw new IssuesError('assignee');

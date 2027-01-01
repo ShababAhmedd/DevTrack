@@ -92,6 +92,7 @@ interface Rule {
   tc: string;
   route: string; // "METHOD /path" exactly as Express lists it
   ok: number; // the status the manager and an admin must get
+  admin?: number; // only when an admin who is not the manager gets another one
   body?: () => object;
   // Puts project A's sprint in a state where the manager's call works.
   sprint?: { status: 'PLANNED' | 'ACTIVE'; holdsIssue: boolean };
@@ -154,14 +155,17 @@ const RULES: Rule[] = [
     tc: '12',
     route: `POST ${API}/projects/:key/sprints`,
     ok: 201,
+    admin: 403,
     body: () => ({ name: 'Outsider sprint' }),
   },
   // SRS 5.3: one sprint is addressed by its id, /sprints/{id} (AGL-17.1).
+  // AGL-17: only the project's manager changes sprints, so an admin gets 403.
   { tc: '34', route: `GET ${API}/sprints/:id`, ok: 200 },
   {
     tc: '14',
     route: `POST ${API}/sprints/:id/issues`,
     ok: 200,
+    admin: 403,
     body: () => ({ issueKeys: [`${ids.keyA}-1`] }),
     sprint: { status: 'PLANNED', holdsIssue: false },
   },
@@ -169,12 +173,14 @@ const RULES: Rule[] = [
     tc: '35',
     route: `DELETE ${API}/sprints/:id/issues/:key`,
     ok: 200,
+    admin: 403,
     sprint: { status: 'PLANNED', holdsIssue: true },
   },
   {
     tc: '36',
     route: `POST ${API}/sprints/:id/start`,
     ok: 200,
+    admin: 403,
     body: () => ({ startDate: '2027-01-04', endDate: '2027-01-15' }),
     sprint: { status: 'PLANNED', holdsIssue: true },
   },
@@ -183,6 +189,7 @@ const RULES: Rule[] = [
     tc: '37',
     route: `POST ${API}/sprints/:id/close`,
     ok: 200,
+    admin: 403,
     sprint: { status: 'ACTIVE', holdsIssue: true },
   },
   // AGL-12: the user picker of the "Add members" dialog.
@@ -517,16 +524,18 @@ describe('Project membership and ID tampering (e2e)', () => {
 
   // Shows the 404 above comes from the membership check, not from a broken
   // route: the manager of project A, and an admin who is not in project A,
-  // get exactly the normal answer on the same call (BR-03, FR-PRJ-04).
+  // get exactly the expected answer on the same call (BR-03, FR-PRJ-04).
+  // The manager goes last, so a refused admin call leaves nothing half done.
   const ALLOWED_CALLS = RULES.flatMap((rule) =>
-    (['managerA', 'admin'] as const).map(
-      (caller) => [rule.tc, rule.route, caller, rule] as const,
-    ),
+    (['admin', 'managerA'] as const).map((caller) => {
+      const status = caller === 'admin' ? (rule.admin ?? rule.ok) : rule.ok;
+      return [rule.tc, rule.route, caller, status, rule] as const;
+    }),
   );
 
   test.for(ALLOWED_CALLS)(
-    'TC-AGL-34.4-%s: %s as %s gets the normal answer',
-    async ([, route, caller, rule], ctx) => {
+    'TC-AGL-34.4-%s: %s as %s gets %i',
+    async ([, route, caller, status, rule], ctx) => {
       ctx.skip(!routes.includes(route), 'route not in the app yet (AGL-14)');
       const path = route.split(' ')[1];
       // The DELETE row removes memberA: put them back before every call.
@@ -544,7 +553,7 @@ describe('Project membership and ID tampering (e2e)', () => {
         rule.body?.(),
       );
 
-      expect(res.status, JSON.stringify(res.body)).toBe(rule.ok);
+      expect(res.status, JSON.stringify(res.body)).toBe(status);
     },
   );
 
