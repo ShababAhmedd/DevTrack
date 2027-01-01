@@ -44,7 +44,7 @@ export interface SprintView {
   issueCount: number;
   // How many of them have no points (FR-SPR-02 "1 issue not estimated").
   unestimatedCount: number;
-  // The sum of the issues' points. After closing: the committed points.
+  // The sum of the issues' points, frozen at close with the unfinished ones.
   plannedPoints: number;
   committedPoints: number | null; // frozen at start (BR-09)
   completedPoints: number | null; // frozen at close
@@ -82,6 +82,7 @@ interface SprintRow {
   start_date: string | null;
   end_date: string | null;
   committed_points: number | null;
+  planned_points: number | null; // empty until the sprint closes
   completed_points: number | null;
   started_at: Date | null;
   closed_at: Date | null;
@@ -95,7 +96,8 @@ interface SprintRow {
 const SPRINT_SELECT = `SELECT s.id, s.name, s.goal, s.status,
     to_char(s.start_date, 'YYYY-MM-DD') AS start_date,
     to_char(s.end_date, 'YYYY-MM-DD') AS end_date,
-    s.committed_points, s.completed_points, s.started_at, s.closed_at,
+    s.committed_points, s.planned_points, s.completed_points,
+    s.started_at, s.closed_at,
     t.issue_count, t.unestimated_count, t.points
   FROM sprints s
   CROSS JOIN LATERAL (
@@ -352,9 +354,9 @@ export class SprintsService {
     return this.detail({ id, project });
   }
 
-  // POST /sprints/{id}/close (FR-SPR-04, BR-10): Done issues stay and give the
-  // completed points; the others go to the top of the backlog in the order they
-  // had, keeping their status.
+  // POST /sprints/{id}/close (FR-SPR-04, BR-10): the planned points are kept as
+  // history (AGL-17). Done issues stay and give the completed points; the others
+  // go to the top of the backlog in the order they had, keeping their status.
   async close(
     { id, project }: SprintRef,
     actor: AuthUser,
@@ -370,17 +372,18 @@ export class SprintsService {
         });
       }
       const issues = await lockSprintIssues(query, id);
-      const completed = issues
-        .filter((i) => i.status === 'DONE')
-        .reduce((sum, i) => sum + (i.story_points ?? 0), 0);
+      const planned = sumPoints(issues);
+      const completed = sumPoints(issues.filter((i) => i.status === 'DONE'));
       const unfinished = issues
         .filter((i) => i.status !== 'DONE')
         .map((i) => i.id);
 
       await query(
-        `UPDATE sprints SET status = 'CLOSED', completed_points = $2, closed_at = now()
+        `UPDATE sprints
+            SET status = 'CLOSED', planned_points = $2, completed_points = $3,
+                closed_at = now()
           WHERE id = $1`,
-        [id, completed],
+        [id, planned, completed],
       );
       // now() is the same for the whole transaction: removed_at = closed_at.
       await query(
@@ -452,6 +455,10 @@ function lockSprintIssues(
   );
 }
 
+function sumPoints(issues: { story_points: number | null }[]): number {
+  return issues.reduce((sum, i) => sum + (i.story_points ?? 0), 0);
+}
+
 // FR-ACT-01, BR-04: the sprint is a tracked issue field, so a move raises the
 // issue's version and writes a history row.
 async function issuesMoved(
@@ -511,7 +518,9 @@ function toView(row: SprintRow): SprintView {
     issueCount: row.issue_count,
     unestimatedCount: row.unestimated_count,
     plannedPoints:
-      row.status === 'CLOSED' ? (row.committed_points ?? 0) : row.points,
+      row.status === 'CLOSED'
+        ? (row.planned_points ?? row.committed_points ?? 0)
+        : row.points,
     committedPoints: row.committed_points,
     completedPoints: row.completed_points,
     startedAt: row.started_at,
