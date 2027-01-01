@@ -484,7 +484,11 @@ test.describe('Backlog test cases (screen)', { tag: '@regression' }, () => {
       await control.goto(p.key);
       await control.expectOrder(start);
       expect(
-        await control.sendsRank(() => control.drag(start[2], start[0], 'key')),
+        await control.sendsRank(() =>
+          control
+            .saved(() => control.drag(start[2], start[0], 'key'))
+            .then(() => {}),
+        ),
       ).toBe(true);
 
       const sent: string[] = [];
@@ -500,10 +504,18 @@ test.describe('Backlog test cases (screen)', { tag: '@regression' }, () => {
         const board = new BacklogPage(await openAs(who));
         await board.goto(project.key);
         await board.expectOrder(before);
+        const answer = board.page
+          .waitForResponse((r) => isRank(r.request()), { timeout: 20_000 })
+          .catch(() => null);
         if (
           await board.sendsRank(() => board.drag(before[2], before[0], 'key'))
-        )
+        ) {
           sent.push(label);
+          // An error shows only once the server has refused the move.
+          await answer;
+          await expect(board.table).toHaveAttribute('aria-busy', 'false');
+        }
+        await board.expectOrder(before, `${label}: the row moved on screen`);
         if (await board.error.count()) errors.push(label);
         await board.reload();
         await board.expectOrder(before);
@@ -511,7 +523,7 @@ test.describe('Backlog test cases (screen)', { tag: '@regression' }, () => {
       }
       // (inferred) no request and no error.
       expect(sent, 'BUG-AGL-16.2-01: read-only drags sent a move').toEqual([]);
-      expect(errors).toEqual([]);
+      expect(errors, 'read-only drags showed an error').toEqual([]);
     },
   );
 });

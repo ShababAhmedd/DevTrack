@@ -368,14 +368,22 @@ test.describe('Backlog test cases (API)', { tag: '@regression' }, () => {
     test.skip(first.status() === 404, 'ECOM is not there');
 
     const expected: string[] = [];
+    let done = 0;
+    let inSprint = 0;
     for (let n = 1; ; n++) {
       const res = await get('admin', `/issues/ECOM-${n}`);
       if (res.status() === 404) break; // numbers have no gaps: issues are not deleted
       const issue = await ok(Promise.resolve(res));
       // sprint: the planned or active sprint, or the closed one a Done issue stayed in.
-      if (issue.status !== 'DONE' && issue.sprint === null)
-        expected.push(issue.key);
+      if (issue.status === 'DONE') done++;
+      else if (issue.sprint !== null) inSprint++;
+      else expected.push(issue.key);
     }
+    // Without both kinds there is nothing to leave out, so the case proves nothing.
+    test.skip(
+      done === 0 || inSprint === 0,
+      `ECOM needs Done and sprint issues (Done: ${done}, in a sprint: ${inSprint})`,
+    );
     expect(expected.length).toBeGreaterThan(0);
 
     const listed: string[] = [];
