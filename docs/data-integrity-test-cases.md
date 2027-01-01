@@ -1,9 +1,9 @@
 **Test database (BUG-AGL-02.5-05)**
 
-- Build the test database from the full SRS §5.2 DDL, or from the real migrations in `DevTrack/db/prisma/migrations`: `20261104000000_init_schema`, then `20261104000100_roles_and_grants`.
-- The init migration matches SRS §5.2; the REVOKE on activities (`REVOKE UPDATE, DELETE ON activities FROM devtrack_app`) is in the roles_and_grants migration, which also creates the `devtrack_app` user and its grants. Run both migrations.
+- Build the test database by running all the migrations in `DevTrack/db/prisma/migrations` (`npm run db:migrate` in `DevTrack/db`). This includes `20261229000000_sprint_dates_at_start`, which removes the 14-day sprint rule. The SRS §5.2 DDL, or only the first two migrations, still require `end_date = start_date + 13`.
+- The init migration matches SRS §5.2 (later migrations change it); the REVOKE on activities (`REVOKE UPDATE, DELETE ON activities FROM devtrack_app`) is in the roles_and_grants migration, which also creates the `devtrack_app` user and its grants.
 - Do not use the reduced `DevTrack/docs/AGL-02.3_design.sql` for this file. It has only 3 tables with a few columns each.
-- These cases have SQL steps that use tables or columns missing from the reduced file, so they need the full DDL (numbers are the last two digits of TC-AGL-02.5-NN): 01, 04, 08, 11, 13, 14, 15, 16, 18, 23, 25, 26, 28, 29, 30, 31, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43. Zahid named 08, 11, 16, 18, 23 and 28; the others were found by checking the SQL step of every case.
+- These cases have SQL steps that use tables or columns missing from the reduced file, so they need the full schema (numbers are the last two digits of TC-AGL-02.5-NN): 01, 04, 08, 11, 13, 14, 15, 16, 18, 23, 25, 26, 28, 29, 30, 31, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43. Zahid named 08, 11, 16, 18, 23 and 28; the others were found by checking the SQL step of every case.
 - The API steps in every case run against the application's own database, which is the full schema.
 
 
